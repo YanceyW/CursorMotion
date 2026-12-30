@@ -45,98 +45,18 @@ jobs:
           update: true
           install: mingw-w64-ucrt-x86_64-gcc
 
-      - name: Require SignPath credentials
-        shell: pwsh
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-        run: |
-          if (-not $env:SIGNPATH_API_TOKEN) { throw 'Missing repository secret SIGNPATH_API_TOKEN (see docs/SIGNPATH.md).' }
-          if (-not $env:SIGNPATH_ORGANIZATION_ID) { throw 'Missing repository variable SIGNPATH_ORGANIZATION_ID (see docs/SIGNPATH.md).' }
-
-      - name: Build main executable
+      - name: Build binaries
         shell: pwsh
         run: |
           $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
-          .\build.ps1 -Repo "${{ github.repository }}" -SkipSetup
-          if (-not $?) { throw 'main build failed' }
+          .\build.ps1 -Repo "${{ github.repository }}"
+          if (-not $?) { throw 'build failed' }
 
-      - name: Upload unsigned main artifact
-        id: upload-main
-        uses: actions/upload-artifact@v7
-        with:
-          name: unsigned-main
-          path: dist\CursorMotion.exe
-          if-no-files-found: error
-
-      - name: Sign main executable (SignPath)
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: cursormotion
-          signing-policy-slug: release-signing
-          artifact-configuration-slug: cursormotion-main
-          github-artifact-id: ${{ steps.upload-main.outputs.artifact-id }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 3600
-          output-artifact-directory: build\signed-main
-          parameters: |
-            version: "${{ steps.version.outputs.version }}"
-
-      - name: Use signed main executable
+      - name: Verify binaries
         shell: pwsh
         run: |
-          $signed = Get-ChildItem build\signed-main -Recurse -Filter 'CursorMotion.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $signed) { throw 'signed main executable missing after SignPath request' }
-          Copy-Item -LiteralPath $signed.FullName -Destination 'dist\CursorMotion.exe' -Force
-          Write-Host "signed main: $([math]::Round((Get-Item 'dist\CursorMotion.exe').Length / 1KB, 1)) KB"
-
-      - name: Build installer with signed main
-        shell: pwsh
-        run: |
-          $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
-          .\build.ps1 -Repo "${{ github.repository }}" -SkipMain
-          if (-not $?) { throw 'installer build failed' }
-
-      - name: Upload unsigned installer artifact
-        id: upload-setup
-        uses: actions/upload-artifact@v7
-        with:
-          name: unsigned-setup
-          path: dist\CursorMotionSetup.exe
-          if-no-files-found: error
-
-      - name: Sign installer (SignPath)
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: cursormotion
-          signing-policy-slug: release-signing
-          artifact-configuration-slug: cursormotion-setup
-          github-artifact-id: ${{ steps.upload-setup.outputs.artifact-id }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 3600
-          output-artifact-directory: build\signed-setup
-          parameters: |
-            version: "${{ steps.version.outputs.version }}"
-
-      - name: Use signed installer
-        shell: pwsh
-        run: |
-          $signed = Get-ChildItem build\signed-setup -Recurse -Filter 'CursorMotionSetup.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $signed) { throw 'signed installer missing after SignPath request' }
-          Copy-Item -LiteralPath $signed.FullName -Destination 'dist\CursorMotionSetup.exe' -Force
-          Write-Host "signed installer: $([math]::Round((Get-Item 'dist\CursorMotionSetup.exe').Length / 1KB, 1)) KB"
-
-      - name: Verify signed binaries
-        shell: pwsh
-        run: |
-          $expected = "${{ vars.SIGNPATH_EXPECTED_SIGNER }}"
-          if (-not $expected) { $expected = 'SignPath Foundation' }
-          & .\tools\verify_release.ps1 -RequireSigned -ExpectedSigner $expected
-          if (-not $?) { throw 'signature verification failed' }
+          & .\tools\verify_release.ps1
+          if (-not $?) { throw 'release verification failed' }
 
       - name: Self-test and preview
         shell: pwsh
@@ -163,9 +83,7 @@ jobs:
       - name: Verify packaged release and mirror payload
         shell: pwsh
         run: |
-          $expected = "${{ vars.SIGNPATH_EXPECTED_SIGNER }}"
-          if (-not $expected) { $expected = 'SignPath Foundation' }
-          & .\tools\verify_release.ps1 -RequireSigned -IncludeRelease -ExpectedSigner $expected
+          & .\tools\verify_release.ps1 -IncludeRelease
           if (-not $?) { throw 'packaged release verification failed' }
 
       - name: Publish GitHub Release

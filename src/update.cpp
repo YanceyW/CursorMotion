@@ -801,8 +801,11 @@ private:
         if (phase_ != UpdatePhase::Found) return;
         JoinWorker();
         std::vector<std::wstring> urls;
-        if (!manifest_.url.empty()) urls.push_back(manifest_.url);
+        // Mirrors first: on networks where github.com is unreachable the official URL would burn
+        // the whole per-attempt timeout before switching. Every attempt is still size/SHA-256 checked.
         for (const auto& u : manifest_.mirrors) urls.push_back(u);
+        if (!manifest_.url.empty() && std::find(urls.begin(), urls.end(), manifest_.url) == urls.end())
+            urls.push_back(manifest_.url);
         if (urls.empty()) {
             phase_ = UpdatePhase::Error;
             errorStep_ = 1;
@@ -841,9 +844,15 @@ private:
             }
             PostMessageW(hwnd_, kMsgUpdateProgress, 0, 0);
             std::string body;
-            if (HttpGet(manifestUrls_[i], &body, L"", 6000, &cancel_) && ParseManifest(body, found)) {
-                fetched = true;
-                break;
+            Manifest candidate;
+            if (HttpGet(manifestUrls_[i], &body, L"", 6000, &cancel_) && ParseManifest(body, candidate)) {
+                if (!fetched || CompareVer(candidate.version, found.version) > 0) {
+                    found = candidate;
+                    fetched = true;
+                }
+                // A strictly newer version is all the dialog needs; otherwise keep checking the
+                // remaining sources in case an earlier mirror served a stale cached manifest.
+                if (CompareVer(candidate.version, kAppVersion) > 0) break;
             }
         }
         if (cancel_.load()) return;
@@ -869,7 +878,7 @@ private:
                 return;
             }
             dlAttempt_.store((int)i + 1);
-            SetStatus(i == 0 ? L"正在从官方源下载安装包…"
+            SetStatus(i == 0 ? L"正在下载安装包…"
                              : L"正在切换备用线路 " + std::to_wstring(i + 1) + L"/" +
                                    std::to_wstring(downloadUrls_.size()) + L"…");
             bytesDone_.store(0);
@@ -1741,12 +1750,18 @@ void CheckAndPrompt(HWND owner) {
         if (!mir.empty()) manifestUrls.push_back(Utf8ToWide(mir));
     }
     if (!repo.empty() && repo != L"OWNER/CursorMotion") {
-        // jsDelivr's @mirror branch carries update.json + the installer, so mainland China users
-        // can update without touching github.com / raw.githubusercontent.com. The GitHub release
-        // manifest is kept as the authoritative fallback when the CDN cache is stale.
-        manifestUrls.push_back(L"https://cdn.jsdelivr.net/gh/" + repo + L"@mirror/update.json");
+        // Live GitHub Release manifest via public accelerators first: these read the authoritative
+        // release immediately, so a stale jsDelivr branch cache cannot hide a new version.
+        manifestUrls.push_back(L"https://gh-proxy.com/https://github.com/" + repo +
+                               L"/releases/latest/download/update.json");
+        manifestUrls.push_back(L"https://ghproxy.net/https://github.com/" + repo +
+                               L"/releases/latest/download/update.json");
+        // jsDelivr @mirror branch has several edge domains; cdn.jsdelivr.net is unreliable on some
+        // mainland networks while fastly/gcore usually remain reachable.
+        manifestUrls.push_back(L"https://fastly.jsdelivr.net/gh/" + repo + L"@mirror/update.json");
+        manifestUrls.push_back(L"https://gcore.jsdelivr.net/gh/" + repo + L"@mirror/update.json");
         manifestUrls.push_back(L"https://github.com/" + repo + L"/releases/latest/download/update.json");
-        manifestUrls.push_back(L"https://cdn.jsdelivr.net/gh/" + repo + L"@main/update.json");
+        manifestUrls.push_back(L"https://cdn.jsdelivr.net/gh/" + repo + L"@mirror/update.json");
         manifestUrls.push_back(L"https://raw.githubusercontent.com/" + repo + L"/main/update.json");
     }
     UpdateDialogResult res;
@@ -1837,7 +1852,8 @@ bool SelfTestManifestValidation() {
         "https://github.com/YanceyW/CursorMotion/releases/download/v1.0.2/CursorMotionSetup-v1.0.2.exe";
     const std::string page = "https://github.com/YanceyW/CursorMotion/releases/tag/v1.0.2";
     const std::string mirror =
-        "https://cdn.jsdelivr.net/gh/YanceyW/CursorMotion@mirror/CursorMotionSetup-v1.0.2.exe";
+        "https://gh-proxy.com/https://github.com/YanceyW/CursorMotion/releases/download/v1.0.2/"
+        "CursorMotionSetup-v1.0.2.exe";
     auto build = [](const std::string& version, const std::string& setup, const std::string& hash, long long size,
                     const std::string& u, const std::string& p, const std::string& m) {
         return std::string("{\"schema\":2,\"version\":\"") + version + "\",\"notes\":\"notes\",\"setup\":\"" + setup +

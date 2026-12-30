@@ -39,11 +39,10 @@ if ($Repo -eq 'OWNER/CursorMotion' -or $Repo -notmatch '^[^/\s]+/[^/\s]+$') {
 }
 if (-not $Notes) {
     $Notes = @(
-        '• 根治第二个光标闪现：覆盖层改为单个 IDCompositionSurface + 单个 visual，每帧把绘制内容与重定位偏移放在同一次 Commit 中原子提交，快速移动、跨区域或跨屏重定位时不再短暂显示残留旧帧。',
-        '• 安装/卸载更安全：安装器拒绝盘符根目录、系统目录及含其它资料的目录；卸载与清理只移除 CursorMotion 自身文件，不再递归删除安装目录中的其它内容；提权与 UIAccess 清理增加等待超时与进程回收。',
-        '• 更新器校验加固：仅允许 HTTPS 更新清单与下载地址，校验 schema/版本号/文件名/SHA-256/大小及镜像字段，限制清单响应与安装包体积，下载过程中强制大小与哈希校验。',
-        '• 设置保存与窗口体验：配置改为原子写入，保存失败会显示具体原因；关闭窗口时如有未保存修改会询问保存/放弃/取消；设置窗口支持调整大小与最大化，窄宽度自动折叠预览区，预览仅在前台可见时重绘。',
-        '• 代码签名：正式发布流水线计划接入 SignPath Foundation 免费开源代码签名（SignPath.io）；当前 v1.0.2 仍为未签名先行构建，SignPath 审核通过后将改用签名包发布后续版本。'
+        '• 修复「检查更新失败」与更新下载：清单新增 gh-proxy.com / ghproxy.net 实时加速线路与 fastly / gcore jsDelivr 备用线路；检查更新会比较各线路版本并优先采用较新清单，避免旧 CDN 缓存掩盖新版本。',
+        '• 更新下载更可靠：下载改为优先尝试清单 mirrors，再回退官方地址（下载前仍强制校验大小与 SHA-256）；安装包镜像改由 gh-proxy.com / ghproxy.net 提供，不再使用会拒绝分发 .exe 的 jsDelivr 安装包地址。',
+        '• 发布方式：暂不接入 SignPath，继续沿用此前未签名发布 + 安装时本机自签 UIAccess 副本的方式；CI Release 工作流改为直接构建、自测、打包并发布，不再因缺少 SignPath 凭据而失败。',
+        '• 包含 v1.0.2 全部改进：覆盖层改为单个 IDCompositionSurface + 单 visual 原子提交，修复快速移动时随机闪现第二个光标；安装卸载目录安全校验与仅删除自身文件；更新清单字段/SHA-256/大小校验加固；配置原子写入与保存失败提示、关闭未保存确认、设置窗口可缩放与窄屏紧凑布局。'
     ) -join "`n"
 }
 
@@ -131,9 +130,14 @@ function JsonEscape([string]$s) {
 $setupSize = (Get-Item $setupPath).Length
 $repoReady = ($Repo -and $Repo -ne 'OWNER/CursorMotion')
 $baseUrl = if ($repoReady) { "https://github.com/$Repo/releases/download/v$Version" } else { "https://github.com/OWNER/CursorMotion/releases/download/v$Version" }
-# Mainland-China mirror: jsDelivr serves the orphan `mirror` branch (update.json + installer).
+# Mainland-China mirrors: jsDelivr only serves the small update.json (it rejects .exe files with
+# HTTP 403), so installer downloads go through GitHub release accelerators that verify SHA-256.
 $mirrorList = @()
-if ($repoReady) { $mirrorList += "https://cdn.jsdelivr.net/gh/$Repo@mirror/$setupName" }
+if ($repoReady) {
+    $official = "https://github.com/$Repo/releases/download/v$Version/$setupName"
+    $mirrorList += "https://gh-proxy.com/$official"
+    $mirrorList += "https://ghproxy.net/$official"
+}
 if ($Mirrors) { $mirrorList += $Mirrors }
 $mirrorList = @($mirrorList | Where-Object { $_ } | Select-Object -Unique)
 $mirrorJson = if ($mirrorList.Count -gt 0) { ($mirrorList | ForEach-Object { '"' + (JsonEscape $_) + '"' }) -join ', ' } else { '' }
@@ -157,8 +161,7 @@ Copy-Item $setupPath (Join-Path $mirrorOut $setupName) -Force
 Copy-Item (Join-Path $release 'update.json') (Join-Path $mirrorOut 'update.json') -Force
 
 # Release notes
-$privacyUrl = "https://github.com/$Repo/blob/main/docs/PRIVACY.md"
-$notesMd = "# CursorMotion v$Version`r`n`r`n$Notes`r`n`r`n## 下载`r`n`r`n- 推荐安装：``$setupName```r`n- 免安装主程序：``$portableName```r`n- 源码：``$sourceName```r`n- 完整备份：``$backupName```r`n- 校验：``SHA256SUMS.txt```r`n`r`n## Code signing policy`r`n`r`nFree code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).`r`n`r`n- Committers and reviewers: [YanceyW](https://github.com/YanceyW) (repository owner)`r`n- Approvers: [YanceyW](https://github.com/YanceyW) (repository owner)`r`n- Privacy policy: [$privacyUrl]($privacyUrl)`r`n"
+$notesMd = "# CursorMotion v$Version`r`n`r`n$Notes`r`n`r`n## 下载`r`n`r`n- 推荐安装：``$setupName```r`n- 免安装主程序：``$portableName```r`n- 源码：``$sourceName```r`n- 完整备份：``$backupName```r`n- 校验：``SHA256SUMS.txt```r`n`r`n## 签名说明`r`n`r`n当前发布包沿用此前的未签名发布方式；安装时按需生成的 UIAccess「增强显示」副本仍使用仅本机信任的自签证书签名。`r`n"
 [System.IO.File]::WriteAllText((Join-Path $release 'RELEASE_NOTES.md'), $notesMd, (New-Object System.Text.UTF8Encoding($false)))
 
 # Backup zip (installer + portable + source + docs + checksums + update.json)
@@ -188,7 +191,8 @@ Write-Host "  $sourceName sha256=$sourceSha"
 Write-Host "  $backupName sha256=$backupSha"
 Write-Host "  repo=$Repo"
 if ($repoReady) {
-    Write-Host "  jsDelivr mirror: https://cdn.jsdelivr.net/gh/$Repo@mirror/update.json"
-    Write-Host "  mirror payload:  release\mirror\ (push to orphan 'mirror' branch; publish_github.ps1 does it automatically)"
+    Write-Host "  jsDelivr manifest mirror: https://fastly.jsdelivr.net/gh/$Repo@mirror/update.json"
+    Write-Host "  installer mirrors:       gh-proxy.com / ghproxy.net (written into update.json)"
+    Write-Host "  mirror payload:          release\mirror\ (push to orphan 'mirror' branch; publish_github.ps1 does it automatically)"
 }
 Get-ChildItem -LiteralPath $release -File | Select-Object Name, Length | Format-Table -AutoSize

@@ -15,10 +15,10 @@ Windows 系统级「灵动鼠标指针」托盘应用：全套 **16 种纯平 2D
 - **45 款可选特效**：移动拖尾 11 款、光晕呼吸 8 款、点击特效 9 款、晃动聚光 6 款、拖拽特效 6 款、滚轮提示 5 款；点击星光、拖尾星屑、光晕星环/星轨、聚光星环等均使用真正的星形。默认：移动拖尾=流光，光晕呼吸=星轨，点击=烟花，晃动聚光=星环，拖拽=牵引线，滚轮=圆环；微弧拖尾关闭，特效强度为「强」。效果色默认跟随主题，也可自定义 `#RRGGBB` 与全局强度；粒子池有固定上限，按距离发射，不随帧率膨胀。
 - **指针避让（默认开启）**：鼠标变为 I 形文本指针时，自动在 0.10 秒内线性淡化光晕、拖尾、粒子等附加特效，方便选择文本；变为手形可交互指针（悬停按钮/链接等）时同样淡化其它特效，避免遮挡点击位置。指针本体始终保持清晰，两个开关可在设置「外观 → 指针避让」中独立关闭。
 - **自绘四页设置 + 实时预览**：特效/配色/外观/系统四页，6 类样式卡片、指针摆头与微弧拖尾开关、取色器与 `#RRGGBB` 输入；右侧实时预览支持「全部」与 6 类单独循环演示，左浅右深背景同时检查可读性，效果关闭时也能单独预览（「全部」包含指针摆头，单类预览保持隔离）。设置窗口全局唯一，重复打开只会激活已有面板；「保存」仅保存并保持面板打开，由右上角关闭按钮关闭。
-- **代码签名政策**：正式发布从 **v1.0.0** 开始，将使用 [SignPath Foundation](https://signpath.org) 提供的免费开源代码签名（GitHub Actions + SignPath.io HSM）；当前 v1.0.2 仍为未签名先行构建（用于申请审核与测试更新），SignPath 获批后将使用签名包发布后续版本。安装包哈希发布在 `SHA256SUMS.txt` 与 `update.json`；接入要求与步骤见 [docs/SIGNPATH.md](docs/SIGNPATH.md)。
+- **发布与签名**：暂不接入 SignPath，继续沿用此前的发布方式——GitHub Release 主程序与安装器不做 Authenticode 签名；安装时按需生成的 UIAccess「增强显示」副本仍使用仅本机信任的自签证书签名。安装包哈希发布在 `SHA256SUMS.txt` 与 `update.json`。
 - **应用自绘光标自动让位**：浏览器中键自动滚动、画笔等应用直接绘制、不在 16 个系统槽位内的光标保持原生显示；覆盖层立即停止发射并清除全部拖尾/粒子/聚光等附加特效，避免叠在无法替换的图标上。
 - **UIAccess 增强显示（可选）**：将本机自签名的 `uiAccess="true"` 副本安装到 `C:\Program Files\CursorMotion`，实测覆盖开始菜单 / Windows 搜索 / 任务视图 / Alt+Tab 等系统界面（个别界面若仍被系统遮挡则保留原生兜底）；未启用时自动退回 Windows 原生指针兜底。界面中统一称为「增强显示」，不展示安装细节与技术术语。
-- **内置更新器（国内可用）**：设置「系统」页与托盘菜单均可点「检查更新」，在图形化更新窗口中依次查看检查更新 → 下载安装包 → 校验文件 → 开始安装四个阶段：支持可滚动更新说明、下载进度/已下载大小/总量/实时网速/预计剩余时间与取消下载；校验通过后可点「开始安装」，安装器显示安装进度与完成提示并自动重启，启动后托盘气泡确认更新完成。更新源依次尝试自定义地址、jsDelivr `@mirror` 镜像、GitHub Releases 清单、`@main` 与 raw 兜底，按 `url`/`mirrors` 多源下载并校验大小与 SHA-256，保留原设置。发布时 CI 自动维护孤儿 `mirror` 分支（update.json + 安装器），见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
+- **内置更新器（国内可用）**：设置「系统」页与托盘菜单均可点「检查更新」，在图形化更新窗口中依次查看检查更新 → 下载安装包 → 校验文件 → 开始安装四个阶段：支持可滚动更新说明、下载进度/已下载大小/总量/实时网速/预计剩余时间与取消下载；校验通过后可点「开始安装」，安装器显示安装进度与完成提示并自动重启，启动后托盘气泡确认更新完成。更新清单依次尝试自定义地址、内置镜像、gh-proxy.com / ghproxy.net 实时加速的 GitHub Release 清单、fastly / gcore jsDelivr `@mirror` 镜像、GitHub 官方与 raw 兜底；下载优先使用清单 `mirrors`（gh-proxy.com / ghproxy.net），逐个校验大小与 SHA-256，保留原设置。发布时 CI 自动维护孤儿 `mirror` 分支（`update.json` 供 jsDelivr 分发），见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
 - **无键盘热键**：所有开关都在设置窗口与托盘右键菜单完成，不占用/不冲突任何快捷键。
 
 ## 效果一览
@@ -98,8 +98,8 @@ Windows 系统级「灵动鼠标指针」托盘应用：全套 **16 种纯平 2D
 
 - 仅当构建时通过 `-Repo 用户名/仓库名`（或 `-Mirror` / 运行时 `[Update] Url=`）写入真实更新源时，设置「系统」页才显示「检查更新」；本地开发构建（占位 `OWNER/CursorMotion`）直接隐藏该入口，界面不出现任何 `config.ini`/GitHub 配置说明。`tools/package_release.ps1` 也会拒绝在未提供真实 `-Repo` 时打包发布包。
 - 点击「检查更新」后：
-  - 依次尝试更新清单：`config.ini [Update] Url=`（自定义，仅支持 `https://`）→ 构建时 `-Mirror` → `cdn.jsdelivr.net/gh/<repo>@mirror/update.json`（**国内镜像**）→ `github.com/<repo>/releases/latest/download/update.json`（GitHub 权威兜底）→ `cdn.jsdelivr.net/gh/<repo>@main/update.json` → `raw.githubusercontent.com/<repo>/main/update.json`；清单必须提供合法 `sha256`、正数 `size` 与 HTTPS 下载地址，下载前会校验字段并限制响应体积
-  - 更新窗口顶部固定显示四步状态（检查更新 / 下载安装包 / 校验文件 / 开始安装）：发现新版本时显示版本号、当前版本、安装包大小与可滚动的更新内容；点击「立即更新」后依次尝试清单 `url` 与 `mirrors`（打包时自动包含 jsDelivr 安装器地址，可再追加 Gitee/GitCode 等）下载安装包到 `%APPDATA%\CursorMotion\Update\`，实时显示进度条、已下载/总量、网速与预计剩余时间，并可随时取消下载
+  - 依次尝试更新清单：`config.ini [Update] Url=`（自定义，仅支持 `https://`）→ 构建时 `-Mirror` → `gh-proxy.com` / `ghproxy.net` 加速的 `github.com/<repo>/releases/latest/download/update.json`（实时权威线路）→ `fastly.jsdelivr.net` / `gcore.jsdelivr.net` 的 `@mirror/update.json` → GitHub 官方 → `cdn.jsdelivr.net` `@mirror` → `raw.githubusercontent.com` 兜底；会采用所有可用线路中版本号最高的清单，避免旧 CDN 缓存掩盖新版本；清单必须提供合法 `sha256`、正数 `size` 与 HTTPS 下载地址，下载前会校验字段并限制响应体积
+  - 更新窗口顶部固定显示四步状态（检查更新 / 下载安装包 / 校验文件 / 开始安装）：发现新版本时显示版本号、当前版本、安装包大小与可滚动的更新内容；点击「立即更新」后先尝试清单 `mirrors`（打包时自动包含 gh-proxy.com / ghproxy.net 安装包地址，可再追加 Gitee/GitCode 等）再回退 `url`，下载安装包到 `%APPDATA%\CursorMotion\Update\`，实时显示进度条、已下载/总量、网速与预计剩余时间，并可随时取消下载
   - 下载完成后自动校验大小与 SHA-256；校验通过显示「更新已准备就绪」，点击「开始安装」后启动安装器并退出主程序。安装器更新界面先显示安装中，再显示安装完成与正在重启软件，随后自动启动新版本；新版本启动后托盘气泡提示「更新完成」。安装过程保留原安装目录、开机自启与增强显示设置。检查或下载失败时可直接重试、打开发布页手动下载或关闭
 - 仓库/镜像配置：
   - 构建时 `.\build.ps1 -Repo 用户名/仓库名`（或 `-Mirror https://...`）写入默认更新源；CI 发布的包会自动写入当前 GitHub 仓库
@@ -110,7 +110,7 @@ Windows 系统级「灵动鼠标指针」托盘应用：全套 **16 种纯平 2D
     Url=https://gitee.com/用户名/CursorMotion/raw/main/update.json
     Page=https://github.com/用户名/CursorMotion/releases
     ```
-- **中国大陆用户**：默认走 jsDelivr 的 `@mirror` 分支（`update.json` + 安装器），无需访问 GitHub；也可用 `package_release.ps1 -Mirrors @(...)` 追加 Gitee / GitCode / 自建 OSS 下载地址。完整发布与镜像方案见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
+- **中国大陆用户**：更新清单优先走 gh-proxy.com / ghproxy.net 加速的 GitHub Release 清单，再回退 fastly / gcore jsDelivr `@mirror`；安装包由 gh-proxy.com / ghproxy.net 下载并校验 SHA-256；也可用 `package_release.ps1 -Mirrors @(...)` 追加 Gitee / GitCode / 自建 OSS 下载地址。完整发布与镜像方案见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
 
 ## 发布（维护者）
 
@@ -133,7 +133,7 @@ git push origin main
 git push origin vX.Y.Z
 ```
 
-CI（`.github/workflows/release.yml`）会自动校验 tag 与 `kAppVersion` 一致、注入当前仓库更新源、两阶段调用 SignPath 签名主程序与安装器（需先按 [docs/SIGNPATH.md](docs/SIGNPATH.md) 配置凭据与项目）、校验签名与 PE 版本元数据、执行 `--selftest` / `--render-preview` / `--render-settings` / `--update-info`、打包、创建 GitHub Release 资产并推送孤儿 `mirror` 分支。发布后核验 Release 资产、`update.json` 与 `mirror` 分支，并运行 `CursorMotion.exe --update-selftest https://cdn.jsdelivr.net/gh/<repo>@mirror/update.json`；已有官方版本的用户点击「检查更新」即可升级。详细步骤（含 manual workflow_dispatch、镜像与缓存刷新、发布前检查清单）见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
+CI（`.github/workflows/release.yml`）会自动校验 tag 与 `kAppVersion` 一致、注入当前仓库更新源、构建未签名主程序与安装器、校验 PE 版本元数据与内嵌载荷、执行 `--selftest` / `--render-preview` / `--render-settings` / `--update-info`、打包、创建 GitHub Release 资产并推送孤儿 `mirror` 分支。发布后核验 Release 资产、`update.json` 与 `mirror` 分支，并运行 `CursorMotion.exe --update-selftest https://gh-proxy.com/https://github.com/<repo>/releases/latest/download/update.json`；已有官方版本的用户点击「检查更新」即可升级。详细步骤（含 manual workflow_dispatch、镜像与缓存刷新、发布前检查清单）见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
 
 ## 使用
 
@@ -240,7 +240,7 @@ build.ps1          构建脚本（生成 cursor_svg_data.inc + MinGW-w64 GCC 静
 - **高阶层级系统界面的原生指针兜底**：普通模式用 `WindowFromPoint` + 动态 `GetWindowBand`（回退类名列表）判断 band>1 的大窗口，发现时临时恢复系统光标并暂停自绘（`DrawCtx.nativeMode`），界面关闭后立即重新接管；主线程周期重申会避让（`Overlay::NativeCursorMode()`）。
 - **退出/恢复完整性**：首次接管前为 16 槽位保存 `CopyIcon` 原始副本；`RestoreSystemCursors` 在 `SPI_SETCURSORS` 后检查空白槽位并用副本或 `beam_r.cur` / `aero_*.cur` 补回，正常退出/`--restore` 后 `hidden=0/16`。
 - **置顶穿透**：`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE`，跨进程鼠标完全穿透；指针附近置顶窗（托盘面板/菜单/置顶应用）60ms 节流检测并重新置顶。
-- **更新器与镜像**：WinHTTP 自动代理 + 超时，下载支持进度回调与取消；手写扁平 JSON 解析（不引入第三方库）；CryptoAPI SHA-256；主程序自绘 D2D 更新窗口展示阶段/进度/速度/ETA 与更新说明，下载到 `%APPDATA%\CursorMotion\Update`，校验通过后以 `--update` 启动安装器；安装器更新模式显示安装进度/完成/重启提示，保留安装目录/自启/增强显示设置，原子替换主程序并自动重启，同时写入 `%APPDATA%\CursorMotion\update_complete.txt` 供新启动的主程序显示托盘气泡（兼容从 Update 目录自动进入更新模式的旧安装器）。`config.ini [Update]` 可覆盖 Repo/Url/Page；清单候选含 jsDelivr `@mirror` 国内镜像分支，打包自动把 jsDelivr 安装器地址写入 `mirrors`。
+- **更新器与镜像**：WinHTTP 自动代理 + 超时，下载支持进度回调与取消；手写扁平 JSON 解析（不引入第三方库）；CryptoAPI SHA-256；主程序自绘 D2D 更新窗口展示阶段/进度/速度/ETA 与更新说明，下载到 `%APPDATA%\CursorMotion\Update`，校验通过后以 `--update` 启动安装器；安装器更新模式显示安装进度/完成/重启提示，保留安装目录/自启/增强显示设置，原子替换主程序并自动重启，同时写入 `%APPDATA%\CursorMotion\update_complete.txt` 供新启动的主程序显示托盘气泡（兼容从 Update 目录自动进入更新模式的旧安装器）。`config.ini [Update]` 可覆盖 Repo/Url/Page；清单候选含 gh-proxy.com / ghproxy.net 加速的 GitHub Release 清单与 fastly / gcore jsDelivr `@mirror` 分支，采用版本号最高的清单；打包自动把 gh-proxy.com / ghproxy.net 安装包地址写入 `mirrors`，下载时优先使用镜像并逐个校验大小与 SHA-256。
 
 ## 已知边界
 
@@ -252,16 +252,9 @@ build.ps1          构建脚本（生成 cursor_svg_data.inc + MinGW-w64 GCC 静
 - 增强覆盖使用本机自签证书；Windows Defender/SmartScreen 可能对未广泛信誉的自签程序提示，属正常现象；卸载会清理证书。高刷新率（如 240Hz）全特效移动时 CPU 占用高于 60/120fps。
 - 独立显卡路径在本机实测更慢且更占内存，默认使用系统默认适配器；`--force-warp` 可验证纯软件回退。
 
-## Code signing policy / 代码签名政策
+## 代码签名说明
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-- Committers and reviewers: [YanceyW](https://github.com/YanceyW) (repository owner)
-- Approvers: [YanceyW](https://github.com/YanceyW) (repository owner)
-- Privacy policy: [docs/PRIVACY.md](docs/PRIVACY.md)
-- Signing setup and verification: [docs/SIGNPATH.md](docs/SIGNPATH.md)
-
-正式发布从 **v1.0.0** 开始；签名流水线启用后，正式发布包将由 GitHub Actions 在 GitHub-hosted Windows runner 上从公开源码构建，经 SignPath.io HSM 签名后发布，每次发布需维护者手动批准签名请求；当前 v1.0.2 仍为未签名先行构建，待 SignPath 审核通过后改用签名发布。
+当前暂不接入 SignPath 等第三方代码签名服务，沿用此前发布方式：GitHub Release 中的主程序与安装器未做 Authenticode 签名；安装时按需生成的 UIAccess「增强显示」副本仍由本机自签证书（`CN=CursorMotion Local UIAccess`）签名，仅在本机受信任。发布包完整性由 `SHA256SUMS.txt` 与 `update.json` 中的 SHA-256 校验值保证。
 
 ## 开发构建
 
@@ -277,7 +270,7 @@ powershell -File tools\make_icon.ps1    # 由 arrow.svg 重新生成 src\assets\
 .\tools\package_release.ps1 -Repo YanceyW/CursorMotion   # 生成 release\ 全部交付物（含 mirror\）与 Documents 备份
 ```
 
-依赖：MinGW-w64 GCC（含 windres，实测 WinLibs GCC 16.2）、.NET System.Drawing（仅构建时生成 app.ico 用）、Windows PowerShell 5.1 PKI（UIAccess 签名）、Python 3（仅设计期重新生成 SVG 时需要，普通构建不需要）。构建脚本自动打补丁去掉 MinGW 默认 manifest。GitHub Actions 使用 MSYS2 UCRT64 的 `mingw-w64-ucrt-x86_64-gcc` 构建；正式发布由 CI 通过 SignPath Foundation 两阶段签名（见 [docs/SIGNPATH.md](docs/SIGNPATH.md)），本地构建产物未签名，仅用于验证；`tools\publish_github.ps1` 为旧的手工发布辅助脚本，不产生签名包。风格与资产规范见 [docs/CURSOR_STYLE_GUIDE.md](docs/CURSOR_STYLE_GUIDE.md)，发布与镜像见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
+依赖：MinGW-w64 GCC（含 windres，实测 WinLibs GCC 16.2）、.NET System.Drawing（仅构建时生成 app.ico 用）、Windows PowerShell 5.1 PKI（UIAccess 本机自签签名）、Python 3（仅设计期重新生成 SVG 时需要，普通构建不需要）。构建脚本自动打补丁去掉 MinGW 默认 manifest。GitHub Actions 使用 MSYS2 UCRT64 的 `mingw-w64-ucrt-x86_64-gcc` 构建；正式发布由 CI 直接构建未签名主程序与安装器并打包发布，暂不接入 SignPath。风格与资产规范见 [docs/CURSOR_STYLE_GUIDE.md](docs/CURSOR_STYLE_GUIDE.md)，发布与镜像见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
 
 ## 灵感来源
 

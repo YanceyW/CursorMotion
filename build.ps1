@@ -25,8 +25,8 @@ Write-Host "MinGW: $bin"
 
 New-Item -ItemType Directory -Force -Path build, dist, src\assets | Out-Null
 
-# Parse versions from source and generate PE VERSIONINFO resources so SignPath
-# metadata restrictions (product-name/product-version/file-version) can be enforced.
+# Parse versions from source and generate PE VERSIONINFO resources so release
+# metadata (product-name/product-version/file-version) can be verified.
 function Read-SourceVersion([string]$relPath, [string]$pattern) {
     $src = [System.IO.File]::ReadAllText((Join-Path $root $relPath), [System.Text.Encoding]::UTF8)
     $m = [regex]::Match($src, $pattern)

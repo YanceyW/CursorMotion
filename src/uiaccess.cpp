@@ -21,7 +21,7 @@ constexpr wchar_t kUninstallSubKey[] = L"Software\\Microsoft\\Windows\\CurrentVe
 const char kUiAccessManifest[] =
     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
     "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">\n"
-    "  <assemblyIdentity version=\"1.0.2.0\" processorArchitecture=\"amd64\" name=\"CursorMotion\" type=\"win32\"/>\n"
+    "  <assemblyIdentity version=\"1.0.3.0\" processorArchitecture=\"amd64\" name=\"CursorMotion\" type=\"win32\"/>\n"
     "  <description>CursorMotion - lively 2D cursor effects</description>\n"
     "  <trustInfo xmlns=\"urn:schemas-microsoft-com:asm.v3\">\n"
     "    <security>\n"
