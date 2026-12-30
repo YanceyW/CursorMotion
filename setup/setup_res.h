@@ -1,0 +1,16 @@
+#pragma once
+#define IDD_SETUP 201
+#define IDR_APP_EXE 301
+
+#define IDC_TXT_TITLE 1309
+#define IDC_TXT_DESC 1310
+#define IDC_LBL_DIR 1311
+#define IDC_EDT_DIR 1301
+#define IDC_BTN_BROWSE 1302
+#define IDC_CHK_START 1303
+#define IDC_CHK_AUTO 1304
+#define IDC_TXT_STATUS 1305
+#define IDC_BTN_INSTALL 1306
+#define IDC_BTN_UNINSTALL 1307
+#define IDC_BTN_CLOSE 1308
+#define IDC_CHK_UIA 1312

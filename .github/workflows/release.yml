@@ -1,0 +1,235 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0); defaults to current kAppVersion'
+        required: false
+      replace_existing:
+        description: 'Replace assets/notes of an existing Release for this tag'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify version and tag
+        id: version
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path src\common.h -Pattern 'kAppVersion\[\]\s*=\s*L"([^"]+)"').Matches[0].Groups[1].Value
+          $tag = if ("${{ github.ref_type }}" -eq 'tag') { "${{ github.ref_name }}" } else { "${{ github.event.inputs.tag }}" }
+          if (-not $tag) { $tag = "v$ver" }
+          if ($tag -ne "v$ver") { throw "Release tag $tag does not match kAppVersion $ver" }
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Setup MSYS2 MinGW-w64 GCC
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - name: Require SignPath credentials
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+        run: |
+          if (-not $env:SIGNPATH_API_TOKEN) { throw 'Missing repository secret SIGNPATH_API_TOKEN (see docs/SIGNPATH.md).' }
+          if (-not $env:SIGNPATH_ORGANIZATION_ID) { throw 'Missing repository variable SIGNPATH_ORGANIZATION_ID (see docs/SIGNPATH.md).' }
+
+      - name: Build main executable
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
+          .\build.ps1 -Repo "${{ github.repository }}" -SkipSetup
+          if (-not $?) { throw 'main build failed' }
+
+      - name: Upload unsigned main artifact
+        id: upload-main
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-main
+          path: dist\CursorMotion.exe
+          if-no-files-found: error
+
+      - name: Sign main executable (SignPath)
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: cursormotion
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: cursormotion-main
+          github-artifact-id: ${{ steps.upload-main.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: build\signed-main
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
+
+      - name: Use signed main executable
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem build\signed-main -Recurse -Filter 'CursorMotion.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $signed) { throw 'signed main executable missing after SignPath request' }
+          Copy-Item -LiteralPath $signed.FullName -Destination 'dist\CursorMotion.exe' -Force
+          Write-Host "signed main: $([math]::Round((Get-Item 'dist\CursorMotion.exe').Length / 1KB, 1)) KB"
+
+      - name: Build installer with signed main
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
+          .\build.ps1 -Repo "${{ github.repository }}" -SkipMain
+          if (-not $?) { throw 'installer build failed' }
+
+      - name: Upload unsigned installer artifact
+        id: upload-setup
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-setup
+          path: dist\CursorMotionSetup.exe
+          if-no-files-found: error
+
+      - name: Sign installer (SignPath)
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: cursormotion
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: cursormotion-setup
+          github-artifact-id: ${{ steps.upload-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: build\signed-setup
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
+
+      - name: Use signed installer
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem build\signed-setup -Recurse -Filter 'CursorMotionSetup.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $signed) { throw 'signed installer missing after SignPath request' }
+          Copy-Item -LiteralPath $signed.FullName -Destination 'dist\CursorMotionSetup.exe' -Force
+          Write-Host "signed installer: $([math]::Round((Get-Item 'dist\CursorMotionSetup.exe').Length / 1KB, 1)) KB"
+
+      - name: Verify signed binaries
+        shell: pwsh
+        run: |
+          $expected = "${{ vars.SIGNPATH_EXPECTED_SIGNER }}"
+          if (-not $expected) { $expected = 'SignPath Foundation' }
+          & .\tools\verify_release.ps1 -RequireSigned -ExpectedSigner $expected
+          if (-not $?) { throw 'signature verification failed' }
+
+      - name: Self-test and preview
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath '.\dist\CursorMotion.exe' -ArgumentList @('--selftest', '--out=build\ci_selftest.txt') -NoNewWindow -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content build\ci_selftest.txt; throw 'selftest failed' }
+          $p2 = Start-Process -FilePath '.\dist\CursorMotion.exe' -ArgumentList @('--render-preview', 'build\ci_preview.png') -NoNewWindow -Wait -PassThru
+          if ($p2.ExitCode -ne 0) { throw 'render-preview failed' }
+          $p3 = Start-Process -FilePath '.\dist\CursorMotion.exe' -ArgumentList @('--render-settings', 'build\ci_settings.png') -NoNewWindow -Wait -PassThru
+          if ($p3.ExitCode -ne 0) { throw 'render-settings failed' }
+          if (-not (Test-Path 'build\ci_settings_effects.png')) { throw 'render-settings snapshots missing' }
+          $p4 = Start-Process -FilePath '.\dist\CursorMotion.exe' -ArgumentList @('--update-info', '--out=build\ci_update_info.txt') -NoNewWindow -Wait -PassThru
+          if ($p4.ExitCode -ne 0) { throw 'update-info failed' }
+          $info = Get-Content build\ci_update_info.txt -Raw
+          if ($info -notmatch ('(?m)^repo=' + [regex]::Escape("${{ github.repository }}") + '\s*$')) { throw "embedded update repo mismatch: $info" }
+          if ($info -notmatch '(?m)^has_source=1\s*$') { throw "embedded update source missing: $info" }
+
+      - name: Package release
+        shell: pwsh
+        run: |
+          .\tools\package_release.ps1 -Repo "${{ github.repository }}" -SkipBuild -NoBackupCopy
+          if (-not $?) { throw 'package failed' }
+
+      - name: Verify packaged release and mirror payload
+        shell: pwsh
+        run: |
+          $expected = "${{ vars.SIGNPATH_EXPECTED_SIGNER }}"
+          if (-not $expected) { $expected = 'SignPath Foundation' }
+          & .\tools\verify_release.ps1 -RequireSigned -IncludeRelease -ExpectedSigner $expected
+          if (-not $?) { throw 'packaged release verification failed' }
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPLACE_EXISTING: ${{ github.event.inputs.replace_existing }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          $tag = $env:TAG
+          $ver = (Select-String -Path src\common.h -Pattern 'kAppVersion\[\]\s*=\s*L"([^"]+)"').Matches[0].Groups[1].Value
+          $files = @()
+          foreach ($rel in @(
+            "release\CursorMotionSetup-v$ver.exe",
+            "release\CursorMotion-portable-v$ver.exe",
+            "release\update.json",
+            "release\SHA256SUMS.txt",
+            "release\INSTALL.txt"
+          )) {
+            $resolved = Resolve-Path -LiteralPath $rel
+            $files += $resolved.Path
+          }
+          $files += (Get-ChildItem release -Filter 'CursorMotion-v*-source.zip').FullName
+          $files += (Get-ChildItem release -Filter 'CursorMotion-v*-backup-*.zip').FullName
+
+          $prev = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          & gh release view $tag --json url *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = $prev
+          if ($exists) {
+            $allowReplace = ($env:REPLACE_EXISTING -eq 'true') -or ($env:REF_TYPE -eq 'tag')
+            if (-not $allowReplace) {
+              throw "Release $tag already exists; run workflow_dispatch with replace_existing=true or push the tag."
+            }
+            $oldAssets = (& gh release view $tag --json assets | ConvertFrom-Json).assets
+            & gh release upload $tag $files --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'gh release upload failed' }
+            $newNames = @($files | ForEach-Object { Split-Path -Leaf $_ })
+            foreach ($a in $oldAssets) {
+              if ($newNames -notcontains $a.name) {
+                & gh release delete-asset $tag $a.name --yes
+                if ($LASTEXITCODE -ne 0) { throw "failed to delete stale asset $($a.name)" }
+              }
+            }
+            & gh release edit $tag --title "CursorMotion $tag" --notes-file release\RELEASE_NOTES.md
+            if ($LASTEXITCODE -ne 0) { throw 'gh release edit failed' }
+          } else {
+            & gh release create $tag $files --title "CursorMotion $tag" --notes-file release\RELEASE_NOTES.md
+            if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
+          }
+
+      - name: Publish mirror branch (jsDelivr update source for mainland China)
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          $wt = "build\_mirror_wt"
+          if (Test-Path $wt) { git worktree remove --force $wt; Remove-Item -Recurse -Force $wt -ErrorAction SilentlyContinue }
+          git worktree add --detach $wt
+          git -C $wt checkout --orphan mirror
+          Get-ChildItem -LiteralPath $wt -Force | Where-Object { $_.Name -ne '.git' } | Remove-Item -Recurse -Force
+          Copy-Item release\mirror\* $wt -Force
+          git -C $wt add -A
+          git -C $wt commit -m "mirror: CursorMotion $env:TAG"
+          git -C $wt push --force origin HEAD:refs/heads/mirror
+          git worktree remove --force $wt

@@ -1,0 +1,24 @@
+#include <windows.h>
+
+1 RT_MANIFEST "setup.manifest"
+2 ICON "../src/assets/app.ico"
+301 RCDATA "../dist/CursorMotion.exe"
+
+201 DIALOGEX 0, 0, 344, 240
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+FONT 9, "Microsoft YaHei UI"
+CAPTION "CursorMotion Setup"
+BEGIN
+    LTEXT           "", 1309, 14, 10, 316, 18
+    LTEXT           "", 1310, 14, 32, 316, 28
+    LTEXT           "", 1311, 14, 70,  60, 10
+    EDITTEXT        1301, 76, 68, 200, 14, ES_AUTOHSCROLL | WS_TABSTOP
+    PUSHBUTTON      "", 1302, 282, 68, 48, 14, WS_TABSTOP
+    AUTOCHECKBOX    "", 1303, 14, 96, 310, 12, WS_TABSTOP
+    AUTOCHECKBOX    "", 1304, 14, 112, 310, 12, WS_TABSTOP
+    AUTOCHECKBOX    "", 1312, 14, 128, 310, 12, WS_TABSTOP
+    LTEXT           "", 1305, 14, 154, 316, 36
+    PUSHBUTTON      "", 1306, 14, 210, 90, 18, WS_TABSTOP
+    PUSHBUTTON      "", 1307, 110, 210, 90, 18, WS_TABSTOP
+    PUSHBUTTON      "", 1308, 290, 210, 40, 18, WS_TABSTOP
+END

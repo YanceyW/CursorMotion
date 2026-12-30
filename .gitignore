@@ -1,0 +1,14 @@
+# Build outputs and transient artifacts
+/build/
+/dist/
+/release/
+/tools/__pycache__/
+*.o
+*.tmp
+*.log
+
+# Local editor / OS files
+.vs/
+.vscode/
+Thumbs.db
+desktop.ini
