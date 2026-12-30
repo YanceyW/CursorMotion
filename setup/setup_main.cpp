@@ -17,7 +17,7 @@ constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Ru
 constexpr wchar_t kRunValue[] = L"CursorMotion";
 constexpr wchar_t kUninstallKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\CursorMotion";
 constexpr wchar_t kTrayClass[] = L"CursorMotionTrayWnd";
-constexpr wchar_t kSetupVersion[] = L"1.0.1";
+constexpr wchar_t kSetupVersion[] = L"1.0.2";
 constexpr UINT kMsgExit = WM_APP + 3;
 constexpr UINT kMsgInstallDone = WM_APP + 51;
 
@@ -51,6 +51,88 @@ std::wstring AppDataDir() {
     if (GetEnvironmentVariableW(L"APPDATA", buf, MAX_PATH) > 0) return buf;
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, buf))) return buf;
     return L"";
+}
+
+std::wstring FullPathOf(const std::wstring& path) {
+    DWORD need = GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+    if (!need) return path;
+    std::wstring out(need, L'\0');
+    DWORD got = GetFullPathNameW(path.c_str(), need, out.data(), nullptr);
+    if (!got || got >= need) return path;
+    out.resize(got);
+    while (out.size() > 3 && (out.back() == L'\\' || out.back() == L'/')) out.pop_back();
+    return out;
+}
+
+bool IsDriveRootPath(const std::wstring& path) {
+    return (path.size() == 2 && path[1] == L':') ||
+           (path.size() == 3 && path[1] == L':' && (path[2] == L'\\' || path[2] == L'/'));
+}
+
+bool EqualsOrUnder(const std::wstring& path, const std::wstring& root) {
+    if (root.empty() || path.size() < root.size()) return false;
+    if (_wcsnicmp(path.c_str(), root.c_str(), root.size()) != 0) return false;
+    return path.size() == root.size() || path[root.size()] == L'\\' || path[root.size()] == L'/';
+}
+
+std::wstring EnvDir(const wchar_t* name) {
+    wchar_t buf[MAX_PATH] = {};
+    DWORD n = GetEnvironmentVariableW(name, buf, MAX_PATH);
+    return n > 0 && n < MAX_PATH ? FullPathOf(buf) : L"";
+}
+
+bool IsDangerousDir(const std::wstring& dir) {
+    std::wstring p = FullPathOf(dir);
+    if (p.empty() || IsDriveRootPath(p)) return true;
+    if (p.size() >= 2 && p[0] == L'\\' && p[1] == L'\\') {
+        const size_t first = p.find(L'\\', 2);
+        if (first == std::wstring::npos || p.find(L'\\', first + 1) == std::wstring::npos) return true;
+    }
+    const std::wstring win = EnvDir(L"SystemRoot");
+    if (!win.empty() && EqualsOrUnder(p, win)) return true;
+    const wchar_t* roots[] = {L"ProgramFiles", L"ProgramFiles(x86)", L"ProgramW6432",
+                              L"LOCALAPPDATA", L"APPDATA", L"USERPROFILE"};
+    for (const wchar_t* name : roots) {
+        const std::wstring root = EnvDir(name);
+        if (!root.empty() && _wcsicmp(p.c_str(), root.c_str()) == 0) return true;
+    }
+    return false;
+}
+
+bool DirIsEmpty(const std::wstring& dir) {
+    WIN32_FIND_DATAW fd{};
+    HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return true;
+    bool empty = true;
+    do {
+        if (wcscmp(fd.cFileName, L".") != 0 && wcscmp(fd.cFileName, L"..") != 0) {
+            empty = false;
+            break;
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return empty;
+}
+
+bool IsSafeInstallDir(const std::wstring& dir) {
+    return !dir.empty() && !IsDangerousDir(dir);
+}
+
+bool RemoveFileForced(const std::wstring& path) {
+    const DWORD attr = GetFileAttributesW(path.c_str());
+    if (attr == INVALID_FILE_ATTRIBUTES) return true;
+    if (attr & FILE_ATTRIBUTE_DIRECTORY) return false;
+    SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
+    return DeleteFileW(path.c_str()) != FALSE;
+}
+
+void RemoveKnownInstallFiles(const std::wstring& dir, bool includeSetup) {
+    static const wchar_t* const kAppFiles[] = {L"CursorMotion.exe", L"CursorMotion.exe.new"};
+    for (const wchar_t* name : kAppFiles) RemoveFileForced(dir + L"\\" + name);
+    if (includeSetup) {
+        RemoveFileForced(dir + L"\\CursorMotionSetup.exe");
+        RemoveFileForced(dir + L"\\CursorMotionSetup.exe.new");
+    }
 }
 
 bool EnsureDir(const std::wstring& dir) {
@@ -176,6 +258,7 @@ std::wstring QuoteArg(const std::wstring& s) {
 
 struct ElevatedRunResult {
     bool launched = false;
+    bool timedOut = false;
     DWORD exitCode = 1;
 };
 
@@ -190,8 +273,18 @@ ElevatedRunResult RunElevatedAndWait(const std::wstring& exe, const std::wstring
     sei.nShow = SW_HIDE;
     if (!ShellExecuteExW(&sei) || !sei.hProcess) return r;
     r.launched = true;
-    WaitForSingleObject(sei.hProcess, timeoutMs);
-    GetExitCodeProcess(sei.hProcess, &r.exitCode);
+    const DWORD wr = WaitForSingleObject(sei.hProcess, timeoutMs);
+    if (wr == WAIT_TIMEOUT) {
+        r.timedOut = true;
+        r.exitCode = (DWORD)ERROR_TIMEOUT;
+        TerminateProcess(sei.hProcess, 1);
+        WaitForSingleObject(sei.hProcess, 2000);
+    } else if (wr == WAIT_OBJECT_0) {
+        GetExitCodeProcess(sei.hProcess, &r.exitCode);
+    } else {
+        r.exitCode = GetLastError();
+        if (r.exitCode == 0) r.exitCode = 1;
+    }
     CloseHandle(sei.hProcess);
     return r;
 }
@@ -200,6 +293,28 @@ InstallResult DoInstall(const std::wstring& dirIn, bool autostart, bool launch, 
     InstallResult res;
     std::wstring dir = TrimDir(dirIn);
     if (dir.empty()) dir = DefaultInstallDir();
+    dir = FullPathOf(dir);
+    if (!IsSafeInstallDir(dir)) {
+        res.msg = L"安装位置无效：请选择子文件夹，不能直接使用磁盘根目录或系统目录。";
+        return res;
+    }
+    const DWORD dirAttr = GetFileAttributesW(dir.c_str());
+    if (dirAttr != INVALID_FILE_ATTRIBUTES) {
+        if (!(dirAttr & FILE_ATTRIBUTE_DIRECTORY)) {
+            res.msg = L"安装位置不是文件夹。";
+            return res;
+        }
+        bool existingInstall = GetFileAttributesW((dir + L"\\CursorMotion.exe").c_str()) != INVALID_FILE_ATTRIBUTES;
+        std::wstring regLoc;
+        if (!existingInstall && RegQueryStr(kUninstallKey, L"InstallLocation", regLoc) && !regLoc.empty() &&
+            _wcsicmp(FullPathOf(TrimDir(regLoc)).c_str(), dir.c_str()) == 0) {
+            existingInstall = true;
+        }
+        if (!existingInstall && !DirIsEmpty(dir)) {
+            res.msg = L"安装位置不是空文件夹，请选择空目录或新建子文件夹。";
+            return res;
+        }
+    }
     if (!EnsureDir(dir)) {
         res.msg = L"无法创建安装目录";
         return res;
@@ -251,10 +366,12 @@ InstallResult DoInstall(const std::wstring& dirIn, bool autostart, bool launch, 
         std::wstring params = L"--uia-elevated-install --src=" + QuoteArg(exe) + L" --quiet";
         if (!launch) params += L" --no-launch";
         ElevatedRunResult er = RunElevatedAndWait(exe, params, 120000);
-        if (er.launched && er.exitCode == 0) {
+        if (er.launched && !er.timedOut && er.exitCode == 0) {
             uiaDone = true;
         } else if (!er.launched) {
             uiaNote = L"未完成管理员确认，已按标准模式安装；稍后可在设置里开启增强显示。";
+        } else if (er.timedOut) {
+            uiaNote = L"增强显示设置超时，已终止等待并回退标准模式；稍后可在设置里重试。";
         } else {
             uiaNote = L"增强显示未开启，已按标准模式安装；稍后可在设置里重试。";
         }
@@ -614,7 +731,10 @@ void CleanupUIAccessIfPresent(const std::wstring& localDir) {
     si.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION pi{};
     if (CreateProcessW(nullptr, buf.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
-        WaitForSingleObject(pi.hProcess, 90000);
+        if (WaitForSingleObject(pi.hProcess, 90000) == WAIT_TIMEOUT) {
+            TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, 3000);
+        }
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
     }
@@ -623,6 +743,8 @@ void CleanupUIAccessIfPresent(const std::wstring& localDir) {
 std::wstring DoUninstall() {
     std::wstring dir;
     if (!RegQueryStr(kUninstallKey, L"InstallLocation", dir) || dir.empty()) dir = DefaultInstallDir();
+    dir = TrimDir(dir);
+    if (!IsSafeInstallDir(dir)) dir = DefaultInstallDir();
     StopRunningApp();
     Sleep(200);
     CleanupUIAccessIfPresent(dir);
@@ -642,37 +764,22 @@ std::wstring DoUninstall() {
         std::wstring lnk = std::wstring(programs) + L"\\CursorMotion.lnk";
         DeleteFileW(lnk.c_str());
     }
-    std::wstring exe = dir + L"\\CursorMotion.exe";
-    DeleteFileW(exe.c_str());
+    RemoveFileForced(dir + L"\\CursorMotion.exe");
+    RemoveFileForced(dir + L"\\CursorMotion.exe.new");
     return dir;
 }
 
-void DeleteDirRecursive(const std::wstring& dir) {
-    std::wstring pattern = dir + L"\\*";
-    WIN32_FIND_DATAW fd{};
-    HANDLE h = FindFirstFileW(pattern.c_str(), &fd);
-    if (h != INVALID_HANDLE_VALUE) {
-        do {
-            if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
-            std::wstring p = dir + L"\\" + fd.cFileName;
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-                DeleteDirRecursive(p);
-            } else {
-                SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL);
-                DeleteFileW(p.c_str());
-            }
-        } while (FindNextFileW(h, &fd));
-        FindClose(h);
-    }
-    RemoveDirectoryW(dir.c_str());
-}
-
 int RunCleanup(const std::wstring& dir) {
-    Sleep(600);
-    for (int i = 0; i < 25; ++i) {
-        DeleteDirRecursive(dir);
-        if (GetFileAttributesW(dir.c_str()) == INVALID_FILE_ATTRIBUTES) break;
-        Sleep(200);
+    const std::wstring clean = FullPathOf(dir);
+    if (IsSafeInstallDir(clean)) {
+        Sleep(600);
+        for (int i = 0; i < 25; ++i) {
+            RemoveKnownInstallFiles(clean, true);
+            if (RemoveDirectoryW(clean.c_str())) break;
+            if (GetFileAttributesW(clean.c_str()) == INVALID_FILE_ATTRIBUTES) break;
+            if (!DirIsEmpty(clean)) break;
+            Sleep(200);
+        }
     }
     wchar_t self[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
@@ -697,8 +804,9 @@ int RunCleanup(const std::wstring& dir) {
     std::wstring tmpExe = std::wstring(tempDir) + L"CursorMotionUninst_" + std::to_wstring(GetCurrentProcessId()) + L".exe";
     wchar_t self[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
-    if (CopyFileW(self, tmpExe.c_str(), FALSE)) {
-        std::wstring cmd = L"\"" + tmpExe + L"\" --cleanup-after-exit \"" + dir + L"\"";
+    const std::wstring cleanDir = IsSafeInstallDir(dir) ? FullPathOf(dir) : L"";
+    if (!cleanDir.empty() && CopyFileW(self, tmpExe.c_str(), FALSE)) {
+        std::wstring cmd = L"\"" + tmpExe + L"\" --cleanup-after-exit \"" + cleanDir + L"\"";
         std::vector<wchar_t> buf(cmd.begin(), cmd.end());
         buf.push_back(0);
         STARTUPINFOW si{};
@@ -884,6 +992,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         } else if (!RegQueryStr(kUninstallKey, L"InstallLocation", dir) || dir.empty()) {
             dir = DefaultInstallDir();
         }
+        dir = TrimDir(dir);
+        if (!IsSafeInstallDir(dir)) dir = DefaultInstallDir();
         bool autostart = false;
         {
             wchar_t buf[1024] = {};

@@ -25,6 +25,9 @@ constexpr uint32_t kPressed = 0xE8EDF8;
 constexpr uint32_t kDanger = 0xD9534F;
 constexpr uint32_t kSuccess = 0x2BA471;
 constexpr uint32_t kDisabled = 0xC9D0DC;
+constexpr uint32_t kScrollTrack = 0xE3E8F2;
+constexpr uint32_t kScrollBorder = 0xD2DAE8;
+constexpr uint32_t kScrollArrow = 0x7A8BA8;
 
 inline D2D1_COLOR_F ColorF(uint32_t rgb, float a = 1.0f) {
     return D2D1_COLOR_F{((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f, (rgb & 0xFF) / 255.0f, a};
@@ -52,6 +55,10 @@ enum : int {
     UID_SENS = 230,
     UID_ARC_SWITCH = 240,
     UID_TILT_SWITCH = 241,
+    UID_SCROLL_TRACK = 242,
+    UID_SCROLL_THUMB = 243,
+    UID_SCROLL_UP = 244,
+    UID_SCROLL_DOWN = 245,
     UID_DIM_TEXT = 250,
     UID_DIM_HAND = 251,
     UID_PAL_MODE = 300,
@@ -195,9 +202,11 @@ void SettingsUi::BuildLayout() {
     const float pad = 24.0f;
     const float footerH = 64.0f;
     const float mainX = sidebarW + pad;
-    const float previewW = Clampf(wDip_ * 0.34f, 270.0f, 340.0f);
-    const float gap = 20.0f;
-    const float leftW = fmaxf(220.0f, wDip_ - mainX - pad - previewW - gap);
+    const bool showPreview = wDip_ >= 820.0f;
+    const float previewW = showPreview ? Clampf(wDip_ * 0.34f, 270.0f, 340.0f) : 0.0f;
+    const float gap = showPreview ? 20.0f : 0.0f;
+    const float leftW = showPreview ? fmaxf(220.0f, wDip_ - mainX - pad - previewW - gap)
+                                    : fmaxf(220.0f, wDip_ - mainX - pad);
     const float contentBottom = hDip_ - footerH - 16.0f;
 
     layout_.sidebar = {0, 0, sidebarW, hDip_};
@@ -212,29 +221,31 @@ void SettingsUi::BuildLayout() {
     layout_.footer = {0, hDip_ - footerH, wDip_, hDip_};
     layout_.btnSave = {wDip_ - pad - 96, hDip_ - footerH + 14, wDip_ - pad, hDip_ - footerH + 50};
 
-    layout_.previewCard = {wDip_ - pad - previewW, 24, wDip_ - pad, contentBottom};
-    const float cardInner = previewW - 28.0f;
-    const float canvasH = Clampf(layout_.previewCard.H() - 224.0f, 220.0f, 300.0f);
-    layout_.previewCanvas = {layout_.previewCard.l + 14, layout_.previewCard.t + 44, layout_.previewCard.l + 14 + cardInner,
-                             layout_.previewCard.t + 44 + canvasH};
-    const float cy = layout_.previewCanvas.b + 10.0f;
-    const float chipH = 26.0f;
-    const float chipSmallW = Clampf((layout_.previewCanvas.W() - 54.0f - 24.0f) / 3.0f, 52.0f, 70.0f);
-    float x = layout_.previewCanvas.l;
-    const float widths[7] = {54.0f, chipSmallW, chipSmallW, chipSmallW, chipSmallW, chipSmallW, chipSmallW};
-    for (int i = 0; i < 4; ++i) {
-        layout_.chips[i] = {x, cy, x + widths[i], cy + chipH};
-        x += widths[i] + 8.0f;
+    if (showPreview) {
+        layout_.previewCard = {wDip_ - pad - previewW, 24, wDip_ - pad, contentBottom};
+        const float cardInner = previewW - 28.0f;
+        const float canvasH = Clampf(layout_.previewCard.H() - 224.0f, 220.0f, 300.0f);
+        layout_.previewCanvas = {layout_.previewCard.l + 14, layout_.previewCard.t + 44,
+                                 layout_.previewCard.l + 14 + cardInner, layout_.previewCard.t + 44 + canvasH};
+        const float cy = layout_.previewCanvas.b + 10.0f;
+        const float chipH = 26.0f;
+        const float chipSmallW = Clampf((layout_.previewCanvas.W() - 54.0f - 24.0f) / 3.0f, 52.0f, 70.0f);
+        float x = layout_.previewCanvas.l;
+        const float widths[7] = {54.0f, chipSmallW, chipSmallW, chipSmallW, chipSmallW, chipSmallW, chipSmallW};
+        for (int i = 0; i < 4; ++i) {
+            layout_.chips[i] = {x, cy, x + widths[i], cy + chipH};
+            x += widths[i] + 8.0f;
+        }
+        x = layout_.previewCanvas.l;
+        for (int i = 4; i < 7; ++i) {
+            layout_.chips[i] = {x, cy + 34.0f, x + widths[i], cy + 34.0f + chipH};
+            x += widths[i] + 8.0f;
+        }
+        const float capT = cy + 34.0f + chipH + 10.0f;
+        layout_.caption = {layout_.previewCanvas.l, capT, layout_.previewCanvas.r, capT + 38.0f};
+        layout_.progress = {layout_.previewCanvas.l, layout_.previewCard.b - 18.0f, layout_.previewCanvas.r,
+                            layout_.previewCard.b - 14.0f};
     }
-    x = layout_.previewCanvas.l;
-    for (int i = 4; i < 7; ++i) {
-        layout_.chips[i] = {x, cy + 34.0f, x + widths[i], cy + 34.0f + chipH};
-        x += widths[i] + 8.0f;
-    }
-    const float capT = cy + 34.0f + chipH + 10.0f;
-    layout_.caption = {layout_.previewCanvas.l, capT, layout_.previewCanvas.r, capT + 38.0f};
-    layout_.progress = {layout_.previewCanvas.l, layout_.previewCard.b - 18.0f, layout_.previewCanvas.r,
-                        layout_.previewCard.b - 14.0f};
 
     contentMaxScroll_ = 0.0f;
     const bool stackSliders = leftW < 340.0f;
@@ -341,12 +352,65 @@ void SettingsUi::BuildLayout() {
     }
     if (contentScroll_ > contentMaxScroll_) contentScroll_ = contentMaxScroll_;
     if (contentScroll_ < 0.0f) contentScroll_ = 0.0f;
+    UpdateScrollLayout();
     previewCanvasW_ = layout_.previewCanvas.W();
     previewCanvasH_ = layout_.previewCanvas.H();
     UpdateDropdownLayout();
 }
 
+void SettingsUi::UpdateScrollLayout() {
+    layout_.scrollTrack = {};
+    layout_.scrollThumb = {};
+    layout_.scrollUp = {};
+    layout_.scrollDown = {};
+    layout_.scrollInnerTop = 0.0f;
+    layout_.scrollInnerH = 0.0f;
+    if (contentMaxScroll_ <= 0.0f) return;
+
+    const float trackX = layout_.content.r + 4.0f;
+    const float trackW = 10.0f;
+    const float trackTop = layout_.content.t + 2.0f;
+    const float trackH = layout_.content.H() - 4.0f;
+    layout_.scrollTrack = {trackX, trackTop, trackX + trackW, trackTop + trackH};
+    layout_.scrollUp = {trackX, trackTop, trackX + trackW, trackTop + 15.0f};
+    layout_.scrollDown = {trackX, trackTop + trackH - 15.0f, trackX + trackW, trackTop + trackH};
+
+    const float innerTop = trackTop + 15.0f;
+    const float innerH = fmaxf(24.0f, trackH - 30.0f);
+    const float thumbH =
+        fminf(innerH, fmaxf(30.0f, innerH * layout_.content.H() / (layout_.content.H() + contentMaxScroll_)));
+    const float maxY = innerH - thumbH;
+    const float ty = innerTop + (contentMaxScroll_ > 0.0f ? (contentScroll_ / contentMaxScroll_) * maxY : 0.0f);
+    layout_.scrollInnerTop = innerTop;
+    layout_.scrollInnerH = innerH;
+    layout_.scrollThumb = {trackX + 1.5f, ty, trackX + trackW - 1.5f, ty + thumbH};
+}
+
+void SettingsUi::ScrollContentTo(float scroll) {
+    const float next = Clampf(scroll, 0.0f, contentMaxScroll_);
+    if (fabsf(next - contentScroll_) < 0.001f) return;
+    contentScroll_ = next;
+    editingColor_ = -1;
+    BuildLayout();
+}
+
+void SettingsUi::ScrollContentBy(float delta) {
+    ScrollContentTo(contentScroll_ + delta);
+}
+
+void SettingsUi::ScrollToThumbTop(float thumbTop) {
+    const float thumbH = layout_.scrollThumb.H();
+    const float maxY = layout_.scrollInnerH - thumbH;
+    if (maxY <= 0.001f || contentMaxScroll_ <= 0.0f) return;
+    const float top = Clampf(thumbTop, layout_.scrollInnerTop, layout_.scrollInnerTop + maxY);
+    ScrollContentTo((top - layout_.scrollInnerTop) / maxY * contentMaxScroll_);
+}
+
 void SettingsUi::EnsurePreviewSize() {
+    if (previewCanvasW_ <= 0.5f || previewCanvasH_ <= 0.5f) {
+        previewCfgValid_ = false;
+        return;
+    }
     if (!previewCfgValid_ || fabsf(previewCfgW_ - previewCanvasW_) > 0.1f || fabsf(previewCfgH_ - previewCanvasH_) > 0.1f ||
         fabsf(previewCfgScale_ - scale_) > 0.001f) {
         previewRunner_.Configure(cfg_, previewMode_, previewCanvasW_, previewCanvasH_, scale_);
@@ -360,6 +424,10 @@ void SettingsUi::EnsurePreviewSize() {
 }
 
 void SettingsUi::RefreshPreview() {
+    if (previewCanvasW_ <= 0.5f || previewCanvasH_ <= 0.5f) {
+        previewCfgValid_ = false;
+        return;
+    }
     previewRunner_.Configure(cfg_, previewMode_, previewCanvasW_, previewCanvasH_, scale_);
     previewRunner_.Restart(previewEngine_);
     previewInput_ = previewRunner_.Input();
@@ -380,7 +448,7 @@ void SettingsUi::AdvancePreview(float dt) {
         caretTimer_ = 0.0f;
         caretOn_ = !caretOn_;
     }
-    if (!previewRunner_.Paused()) {
+    if (previewCanvasW_ > 0.5f && previewCanvasH_ > 0.5f && !previewRunner_.Paused()) {
         previewRunner_.Advance(d, previewEngine_);
         previewInput_ = previewRunner_.Input();
     }
@@ -645,8 +713,16 @@ int SettingsUi::HitTest(float x, float y) const {
         if (layout_.nav[i].Contains(x, y)) return UID_NAV + i;
     if (layout_.masterCard.Contains(x, y)) return UID_MASTER;
     if (layout_.btnSave.Contains(x, y)) return UID_SAVE;
-    for (int i = 0; i < 7; ++i)
-        if (layout_.chips[i].Contains(x, y)) return UID_CHIP + i;
+    if (layout_.previewCard.W() > 0.5f) {
+        for (int i = 0; i < 7; ++i)
+            if (layout_.chips[i].Contains(x, y)) return UID_CHIP + i;
+    }
+    if (layout_.scrollTrack.W() > 0.0f) {
+        if (layout_.scrollUp.Contains(x, y)) return UID_SCROLL_UP;
+        if (layout_.scrollDown.Contains(x, y)) return UID_SCROLL_DOWN;
+        if (layout_.scrollThumb.Contains(x, y)) return UID_SCROLL_THUMB;
+        if (layout_.scrollTrack.Contains(x, y)) return UID_SCROLL_TRACK;
+    }
     if (!layout_.content.Contains(x, y)) return UID_NONE;
     if (page_ == SettingsPage::Effects) {
         for (int i = 0; i < 6; ++i) {
@@ -750,6 +826,7 @@ void SettingsUi::Activate(int id) {
         return;
     }
     if (id == UID_SENS || id == UID_INTEN || id == UID_FPS) return;
+    if (id >= UID_SCROLL_TRACK && id <= UID_SCROLL_DOWN) return;
     if (id == UID_ARC_SWITCH) {
         cfg_.arc = !cfg_.arc;
         RefreshPreview();
@@ -966,6 +1043,7 @@ void SettingsUi::UpdateSliderFromX(int id, float x) {
 void SettingsUi::OnCaptureLost() {
     activeId_ = 0;
     sliderDrag_ = 0;
+    scrollDrag_ = 0;
 }
 
 void SettingsUi::OnMouseMove(float x, float y) {
@@ -981,6 +1059,12 @@ void SettingsUi::OnMouseMove(float x, float y) {
         hoverHand_ = true;
         return;
     }
+    if (scrollDrag_ != 0) {
+        ScrollToThumbTop(y - scrollDragOffset_);
+        hoverId_ = UID_SCROLL_THUMB;
+        hoverHand_ = true;
+        return;
+    }
     const int id = HitTest(x, y);
     hoverId_ = id;
     hoverHand_ = id != UID_NONE;
@@ -990,7 +1074,7 @@ void SettingsUi::OnMouseLeave() {
     hoverId_ = 0;
     dropHover_ = -1;
     hoverHand_ = false;
-    if (sliderDrag_ == 0) activeId_ = 0;
+    if (sliderDrag_ == 0 && scrollDrag_ == 0) activeId_ = 0;
 }
 
 void SettingsUi::OnMouseDown(float x, float y) {
@@ -1009,6 +1093,24 @@ void SettingsUi::OnMouseDown(float x, float y) {
     if (id == UID_NONE) {
         StopEditingColor();
         activeId_ = 0;
+        return;
+    }
+    if (id == UID_SCROLL_UP || id == UID_SCROLL_DOWN || id == UID_SCROLL_TRACK || id == UID_SCROLL_THUMB) {
+        StopEditingColor();
+        activeId_ = id;
+        if (id == UID_SCROLL_UP) {
+            ScrollContentBy(-48.0f);
+        } else if (id == UID_SCROLL_DOWN) {
+            ScrollContentBy(48.0f);
+        } else if (id == UID_SCROLL_TRACK) {
+            scrollDrag_ = 1;
+            scrollDragOffset_ = layout_.scrollThumb.H() * 0.5f;
+            activeId_ = UID_SCROLL_THUMB;
+            ScrollToThumbTop(y - scrollDragOffset_);
+        } else {
+            scrollDrag_ = 1;
+            scrollDragOffset_ = y - layout_.scrollThumb.t;
+        }
         return;
     }
     activeId_ = id;
@@ -1040,9 +1142,18 @@ void SettingsUi::OnMouseUp(float x, float y) {
         UpdateSliderFromX(id, x);
         return;
     }
+    if (scrollDrag_ != 0) {
+        scrollDrag_ = 0;
+        activeId_ = 0;
+        const int id = HitTest(x, y);
+        hoverId_ = id;
+        hoverHand_ = id != UID_NONE;
+        return;
+    }
     const int id = activeId_;
     activeId_ = 0;
     if (id == UID_NONE) return;
+    if (id >= UID_SCROLL_TRACK && id <= UID_SCROLL_DOWN) return;
     if (HitTest(x, y) == id) Activate(id);
 }
 
@@ -1053,10 +1164,8 @@ void SettingsUi::OnWheel(float x, float y, int delta) {
         UpdateDropdownLayout();
         return;
     }
-    if (layout_.content.Contains(x, y) && contentMaxScroll_ > 0.0f) {
-        contentScroll_ = Clampf(contentScroll_ - (float)delta / 120.0f * 48.0f, 0.0f, contentMaxScroll_);
-        editingColor_ = -1;
-        BuildLayout();
+    if ((layout_.content.Contains(x, y) || layout_.scrollTrack.Contains(x, y)) && contentMaxScroll_ > 0.0f) {
+        ScrollContentBy(-(float)delta / 120.0f * 48.0f);
     }
 }
 
@@ -1555,13 +1664,33 @@ void SettingsUi::Render(ID2D1RenderTarget* rt, Renderer& renderer) {
     DrawPages(rt, b, renderer);
     rt->PopAxisAlignedClip();
 
-    if (contentMaxScroll_ > 0.0f) {
-        const float trackH = layout_.content.H() - 8.0f;
-        const float thumbH = fmaxf(28.0f, trackH * layout_.content.H() / (layout_.content.H() + contentMaxScroll_));
-        const float maxY = trackH - thumbH;
-        const float ty = layout_.content.t + 4.0f + (contentMaxScroll_ > 0 ? (contentScroll_ / contentMaxScroll_) * maxY : 0.0f);
-        b->SetColor(ColorF(0xDCE2EC, 0.85f));
-        rt->FillRoundedRectangle(D2D1_ROUNDED_RECT{{layout_.content.r + 3, ty, layout_.content.r + 6, ty + thumbH}, 1.5f, 1.5f}, b);
+    if (contentMaxScroll_ > 0.0f && layout_.scrollTrack.W() > 0.0f) {
+        const UiRect tr = layout_.scrollTrack;
+        const float trackCx = (tr.l + tr.r) * 0.5f;
+        const bool trackHover = hoverId_ == UID_SCROLL_TRACK || hoverId_ == UID_SCROLL_UP || hoverId_ == UID_SCROLL_DOWN;
+        const D2D1_ROUNDED_RECT track{{tr.l, tr.t, tr.r, tr.b}, 5.0f, 5.0f};
+        b->SetColor(ColorF(trackHover ? 0xDCE4F1 : kScrollTrack, 1.0f));
+        rt->FillRoundedRectangle(track, b);
+        b->SetColor(ColorF(kScrollBorder, 1.0f));
+        rt->DrawRoundedRectangle(track, b, 1.0f);
+
+        auto drawChevron = [&](float cy, bool up, int id) {
+            const float dir = up ? -1.0f : 1.0f;
+            const float tipY = cy + 2.4f * dir;
+            const float wingY = cy - 1.8f * dir;
+            const bool hot = hoverId_ == id || activeId_ == id;
+            b->SetColor(ColorF(hot ? kAccent : kScrollArrow, 1.0f));
+            rt->DrawLine(D2D1_POINT_2F{trackCx - 2.6f, wingY}, D2D1_POINT_2F{trackCx, tipY}, b, 1.6f);
+            rt->DrawLine(D2D1_POINT_2F{trackCx + 2.6f, wingY}, D2D1_POINT_2F{trackCx, tipY}, b, 1.6f);
+        };
+        drawChevron(tr.t + 7.0f, true, UID_SCROLL_UP);
+        drawChevron(tr.b - 7.0f, false, UID_SCROLL_DOWN);
+
+        const UiRect th = layout_.scrollThumb;
+        const D2D1_ROUNDED_RECT thumb{{th.l, th.t, th.r, th.b}, 3.5f, 3.5f};
+        const bool thumbActive = scrollDrag_ != 0 || hoverId_ == UID_SCROLL_THUMB || activeId_ == UID_SCROLL_THUMB;
+        b->SetColor(ColorF(kAccent, thumbActive ? 1.0f : 0.86f));
+        rt->FillRoundedRectangle(thumb, b);
     }
 
     DrawPreview(rt, b, renderer);
@@ -1841,6 +1970,7 @@ void SettingsUi::DrawSystemPage(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* br)
              UiRect{m.l + 14, m.t + 72, m.r - 14, m.b - 6}, fmtTiny_, kMuted);
 }
 void SettingsUi::DrawPreview(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* br, Renderer& renderer) {
+    if (layout_.previewCard.W() <= 0.5f || layout_.previewCanvas.W() <= 0.5f) return;
     const UiRect card = layout_.previewCard;
     DrawCard(rt, br, card, 14.0f);
     DrawText(rt, br, L"实时预览", UiRect{card.l + 14, card.t + 12, card.r - 14, card.t + 36}, fmtCardTitle_, kText);

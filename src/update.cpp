@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cwchar>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -82,13 +83,82 @@ std::wstring GetCfgStr(const wchar_t* key) {
     return buf;
 }
 
+constexpr size_t kMaxResponseTextBytes = 256 * 1024;
+constexpr size_t kMaxManifestNotesChars = 64 * 1024;
+constexpr long long kMaxSetupBytes = 256LL * 1024 * 1024;
+
+bool IsHttpsUrl(const std::wstring& url) {
+    if (url.size() < 8 || url.size() > 4096) return false;
+    URL_COMPONENTS uc{};
+    uc.dwStructSize = sizeof(uc);
+    wchar_t host[256] = {};
+    wchar_t path[2048] = {};
+    uc.lpszHostName = host;
+    uc.dwHostNameLength = 256;
+    uc.lpszUrlPath = path;
+    uc.dwUrlPathLength = 2048;
+    if (!WinHttpCrackUrl(url.c_str(), (DWORD)url.size(), 0, &uc)) return false;
+    return uc.nScheme == INTERNET_SCHEME_HTTPS && uc.dwHostNameLength > 0 && uc.dwUrlPathLength > 0;
+}
+
+bool IsValidSha256Hex(const std::wstring& s) {
+    if (s.size() != 64) return false;
+    for (wchar_t c : s) {
+        const bool digit = c >= L'0' && c <= L'9';
+        const bool lower = c >= L'a' && c <= L'f';
+        const bool upper = c >= L'A' && c <= L'F';
+        if (!digit && !lower && !upper) return false;
+    }
+    return true;
+}
+
+bool IsValidManifestVersion(const std::wstring& v) {
+    if (v.empty() || v.size() > 32) return false;
+    int dots = 0;
+    bool haveDigit = false;
+    for (size_t i = 0; i < v.size(); ++i) {
+        const wchar_t c = v[i];
+        if (c >= L'0' && c <= L'9') {
+            haveDigit = true;
+        } else if (c == L'.' && haveDigit && i + 1 < v.size()) {
+            ++dots;
+            haveDigit = false;
+        } else {
+            return false;
+        }
+    }
+    return haveDigit && dots == 2;
+}
+
+bool IsSafeSetupName(const std::wstring& name) {
+    if (name.empty() || name.size() > 128 || name.front() == L' ' || name.back() == L' ' || name.back() == L'.')
+        return false;
+    if (name == L"." || name == L".." || name.front() == L'.') return false;
+    for (wchar_t c : name) {
+        if (c < 32 || c == 127 || c == L'\\' || c == L'/' || c == L':' || c == L'*' || c == L'?' || c == L'"' ||
+            c == L'<' || c == L'>' || c == L'|')
+            return false;
+    }
+    if (name.find(L"..") != std::wstring::npos) return false;
+    if (name.size() <= 4 || _wcsicmp(name.c_str() + name.size() - 4, L".exe") != 0) return false;
+    const std::wstring base = name.substr(0, name.find(L'.'));
+    if (_wcsicmp(base.c_str(), L"CON") == 0 || _wcsicmp(base.c_str(), L"PRN") == 0 ||
+        _wcsicmp(base.c_str(), L"AUX") == 0 || _wcsicmp(base.c_str(), L"NUL") == 0)
+        return false;
+    if (base.size() == 4 && (_wcsnicmp(base.c_str(), L"COM", 3) == 0 || _wcsnicmp(base.c_str(), L"LPT", 3) == 0) &&
+        base[3] >= L'1' && base[3] <= L'9')
+        return false;
+    return true;
+}
+
 // Returns false when the transfer fails or when progress asks to abort (e.g. user cancellation).
 using HttpProgress = std::function<bool(unsigned long long done, unsigned long long total)>;
 
 bool HttpGet(const std::wstring& url, std::string* textOut, const std::wstring& savePath, int timeoutMs,
-             const std::atomic<bool>* cancel = nullptr, const HttpProgress& progress = {}) {
+             const std::atomic<bool>* cancel = nullptr, const HttpProgress& progress = {},
+             unsigned long long maxBytes = 0) {
     auto canceled = [&]() { return cancel && cancel->load(std::memory_order_relaxed); };
-    if (canceled()) return false;
+    if (canceled() || !IsHttpsUrl(url)) return false;
     HINTERNET hSession = WinHttpOpen((std::wstring(L"CursorMotion/") + kAppVersion).c_str(),
                                      WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                                      WINHTTP_NO_PROXY_BYPASS, 0);
@@ -110,7 +180,7 @@ bool HttpGet(const std::wstring& url, std::string* textOut, const std::wstring& 
     }
     host = hostBuf;
     path = pathBuf;
-    const DWORD flags = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
+    const DWORD flags = WINHTTP_FLAG_SECURE;
     HINTERNET hConnect = WinHttpConnect(hSession, host.c_str(), uc.nPort, 0);
     if (!hConnect) {
         WinHttpCloseHandle(hSession);
@@ -143,6 +213,8 @@ bool HttpGet(const std::wstring& url, std::string* textOut, const std::wstring& 
         }
     }
     FILE* f = nullptr;
+    if (ok && savePath.empty() && total > kMaxResponseTextBytes) ok = false;
+    if (ok && maxBytes > 0 && total > maxBytes) ok = false;
     if (ok && !savePath.empty()) {
         if (_wfopen_s(&f, savePath.c_str(), L"wb") != 0) ok = false;
     }
@@ -172,10 +244,18 @@ bool HttpGet(const std::wstring& url, std::string* textOut, const std::wstring& 
                 break;
             }
         } else {
+            if (all.size() + read > kMaxResponseTextBytes) {
+                ok = false;
+                break;
+            }
             all.append(chunk.data(), read);
         }
         done += read;
         if (progress && !progress(done, total)) {
+            ok = false;
+            break;
+        }
+        if (maxBytes > 0 && done > maxBytes) {
             ok = false;
             break;
         }
@@ -276,29 +356,44 @@ bool JsonStringArray(const std::string& s, const char* key, std::vector<std::wst
     pos = s.find('[', pos + pat.size());
     if (pos == std::string::npos) return false;
     ++pos;
+    auto skipWs = [&]() {
+        while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\r' || s[pos] == '\n')) ++pos;
+    };
     for (;;) {
-        while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\r' || s[pos] == '\n' || s[pos] == ',')) ++pos;
-        if (pos >= s.size() || s[pos] == ']') break;
+        skipWs();
+        if (pos >= s.size()) return false;
+        if (s[pos] == ']') return true;
         std::string raw;
-        if (!ReadJsonStringAt(s, pos, raw)) break;
+        if (!ReadJsonStringAt(s, pos, raw)) return false;
         out.push_back(Utf8ToWide(raw));
+        if (out.size() > 16) return false;
+        skipWs();
+        if (pos < s.size() && s[pos] == ',') {
+            ++pos;
+            continue;
+        }
+        if (pos < s.size() && s[pos] == ']') return true;
+        return false;
     }
-    return true;
 }
 
 bool ParseManifest(const std::string& body, Manifest& m) {
+    if (body.empty() || body.size() > kMaxResponseTextBytes) return false;
     Manifest t;
     // Reject pre-v1.0 cached manifests (e.g. stale jsDelivr branch caches of removed versions).
     long long schema = 0;
     if (!JsonNumber(body, "schema", schema) || schema < 2) return false;
-    if (!JsonString(body, "version", t.version) || t.version.empty()) return false;
-    JsonString(body, "notes", t.notes);
-    JsonString(body, "setup", t.setup);
-    JsonString(body, "sha256", t.sha256);
-    JsonString(body, "url", t.url);
-    JsonString(body, "page", t.page);
-    JsonNumber(body, "size", t.size);
-    JsonStringArray(body, "mirrors", t.mirrors);
+    if (!JsonString(body, "version", t.version) || !IsValidManifestVersion(t.version)) return false;
+    if (JsonString(body, "notes", t.notes) && t.notes.size() > kMaxManifestNotesChars) return false;
+    if (!JsonString(body, "setup", t.setup) || !IsSafeSetupName(t.setup)) return false;
+    if (!JsonString(body, "sha256", t.sha256) || !IsValidSha256Hex(t.sha256)) return false;
+    if (!JsonString(body, "url", t.url) || !IsHttpsUrl(t.url)) return false;
+    if (JsonString(body, "page", t.page) && !t.page.empty() && !IsHttpsUrl(t.page)) return false;
+    if (!JsonNumber(body, "size", t.size) || t.size <= 0 || t.size > kMaxSetupBytes) return false;
+    if (body.find("\"mirrors\"") != std::string::npos && !JsonStringArray(body, "mirrors", t.mirrors)) return false;
+    for (const auto& u : t.mirrors) {
+        if (!IsHttpsUrl(u)) return false;
+    }
     t.valid = true;
     m = t;
     return true;
@@ -374,7 +469,7 @@ std::string Sha256Hex(const std::wstring& path) {
 }
 
 void OpenUrl(const std::wstring& url) {
-    if (!url.empty()) ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (IsHttpsUrl(url)) ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 std::wstring Lower(std::wstring s) {
@@ -789,8 +884,13 @@ private:
             auto lastSample = started;
             unsigned long long lastSampleBytes = 0;
             double smoothSpeed = 0.0;
+            bool tooLarge = false;
             HttpProgress cb = [&](unsigned long long done, unsigned long long httpTotal) -> bool {
                 if (cancel_.load(std::memory_order_relaxed)) return false;
+                if (expected > 0 && done > expected) {
+                    tooLarge = true;
+                    return false;
+                }
                 const auto now = std::chrono::steady_clock::now();
                 const unsigned long long total = expected > 0 ? expected : httpTotal;
                 bytesDone_.store(done);
@@ -818,13 +918,14 @@ private:
                 }
                 return true;
             };
-            const bool ok = HttpGet(downloadUrls_[i], nullptr, filePath_, 30000, &cancel_, cb);
+            const bool ok = HttpGet(downloadUrls_[i], nullptr, filePath_, 30000, &cancel_, cb, expected);
             if (cancel_.load()) {
                 DeleteFileW(filePath_.c_str());
                 PostMessageW(hwnd_, kMsgUpdateDownload, DlCanceled, 0);
                 return;
             }
             if (!ok) {
+                if (tooLarge) verifyFailed = true;
                 DeleteFileW(filePath_.c_str());
                 continue;
             }
@@ -843,13 +944,11 @@ private:
             totalBytes_.store(fsize);
             eta_.store(0);
             PostMessageW(hwnd_, kMsgUpdateDownload, DlVerifying, 0);
-            if (!manifest_.sha256.empty()) {
-                std::string h = Sha256Hex(filePath_);
-                if (Lower(Utf8ToWide(h)) != Lower(manifest_.sha256)) {
-                    verifyFailed = true;
-                    DeleteFileW(filePath_.c_str());
-                    continue;
-                }
+            const std::string h = Sha256Hex(filePath_);
+            if (manifest_.sha256.empty() || Lower(Utf8ToWide(h)) != Lower(manifest_.sha256)) {
+                verifyFailed = true;
+                DeleteFileW(filePath_.c_str());
+                continue;
             }
             if (cancel_.load()) {
                 DeleteFileW(filePath_.c_str());
@@ -1692,7 +1791,7 @@ int RunUpdateSelfTest(const std::wstring& manifestUrl, const std::wstring& outPa
                 DeleteFileW(tmp.c_str());
                 bool dl = false;
                 for (const auto& u : urls) {
-                    if (HttpGet(u, nullptr, tmp, 30000)) {
+                    if (HttpGet(u, nullptr, tmp, 30000, nullptr, HttpProgress(), (unsigned long long)m.size)) {
                         dl = true;
                         break;
                     }
@@ -1702,9 +1801,8 @@ int RunUpdateSelfTest(const std::wstring& manifestUrl, const std::wstring& outPa
                     long long fsize = -1;
                     if (GetFileAttributesExW(tmp.c_str(), GetFileExInfoStandard, &fad))
                         fsize = ((long long)fad.nFileSizeHigh << 32) | fad.nFileSizeLow;
-                    bool sizeOk = (m.size <= 0 || fsize == m.size);
-                    bool hashOk = true;
-                    if (!m.sha256.empty()) hashOk = Lower(Utf8ToWide(Sha256Hex(tmp))) == Lower(m.sha256);
+                    bool sizeOk = (m.size > 0 && fsize == m.size);
+                    bool hashOk = !m.sha256.empty() && Lower(Utf8ToWide(Sha256Hex(tmp))) == Lower(m.sha256);
                     add(std::string("download=") + (dl ? "ok" : "FAIL") + " downloaded_bytes=" + std::to_string(fsize) +
                         " size_ok=" + (sizeOk ? "yes" : "no") + " hash_ok=" + (hashOk ? "yes" : "no"));
                     ok = sizeOk && hashOk;
@@ -1731,6 +1829,58 @@ int RunUpdateSelfTest(const std::wstring& manifestUrl, const std::wstring& outPa
         }
     }
     return ok ? 0 : 1;
+}
+
+bool SelfTestManifestValidation() {
+    const std::string sha(64, 'a');
+    const std::string url =
+        "https://github.com/YanceyW/CursorMotion/releases/download/v1.0.2/CursorMotionSetup-v1.0.2.exe";
+    const std::string page = "https://github.com/YanceyW/CursorMotion/releases/tag/v1.0.2";
+    const std::string mirror =
+        "https://cdn.jsdelivr.net/gh/YanceyW/CursorMotion@mirror/CursorMotionSetup-v1.0.2.exe";
+    auto build = [](const std::string& version, const std::string& setup, const std::string& hash, long long size,
+                    const std::string& u, const std::string& p, const std::string& m) {
+        return std::string("{\"schema\":2,\"version\":\"") + version + "\",\"notes\":\"notes\",\"setup\":\"" + setup +
+               "\",\"sha256\":\"" + hash + "\",\"url\":\"" + u + "\",\"page\":\"" + p +
+               "\",\"size\":" + std::to_string(size) + ",\"mirrors\":[\"" + m + "\"]}";
+    };
+    auto accepts = [](const std::string& body) {
+        Manifest t;
+        return ParseManifest(body, t) && t.valid;
+    };
+    auto rejects = [](const std::string& body) {
+        Manifest t;
+        return !ParseManifest(body, t);
+    };
+    const std::string valid = build("1.0.2", "CursorMotionSetup-v1.0.2.exe", sha, 1295872, url, page, mirror);
+    if (!accepts(valid)) return false;
+    if (!rejects(build("1.0.2", "CursorMotionSetup-v1.0.2.exe", "", 1295872, url, page, mirror))) return false;
+    if (!rejects(build("1.0.2", "CursorMotionSetup-v1.0.2.exe", std::string(63, 'a'), 1295872, url, page, mirror)))
+        return false;
+    if (!rejects(build("1.0.2", "CursorMotionSetup-v1.0.2.exe", std::string(64, 'z'), 1295872, url, page, mirror)))
+        return false;
+    if (!rejects(build("1.0.2", "CursorMotionSetup-v1.0.2.exe", sha, 0, url, page, mirror))) return false;
+    if (!rejects(build("1.0.2", "CursorMotionSetup-v1.0.2.exe", sha, 256LL * 1024 * 1024 + 1, url, page, mirror)))
+        return false;
+    if (!rejects(build("1.0.2", "CursorMotionSetup-v1.0.2.exe", sha, 1295872,
+                       "http://github.com/YanceyW/CursorMotion/releases/download/v1.0.2/a.exe", page, mirror)))
+        return false;
+    {
+        const std::string malformedMirrors =
+            valid.substr(0, valid.find('[')) + "[123]}";
+        if (!rejects(malformedMirrors)) return false;
+    }
+    if (!rejects(build("1.0.2", "CursorMotionSetup-v1.0.2.exe", sha, 1295872, url, page,
+                       "http://cdn.jsdelivr.net/gh/YanceyW/CursorMotion@mirror/a.exe")))
+        return false;
+    if (!rejects(build("1.0.2", "CursorMotionSetup-v1.0.2.exe", sha, 1295872, url,
+                       "http://github.com/YanceyW/CursorMotion/releases", mirror)))
+        return false;
+    if (!rejects(build("1.0.2", "..\\CursorMotionSetup.exe", sha, 1295872, url, page, mirror))) return false;
+    if (!rejects(build("1.0.2", "CON.exe", sha, 1295872, url, page, mirror))) return false;
+    if (!rejects(build("1.0", "CursorMotionSetup-v1.0.2.exe", sha, 1295872, url, page, mirror))) return false;
+    if (!rejects(build("1.0.2-beta", "CursorMotionSetup-v1.0.2.exe", sha, 1295872, url, page, mirror))) return false;
+    return true;
 }
 
 }  // namespace updater

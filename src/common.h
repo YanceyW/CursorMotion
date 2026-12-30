@@ -17,7 +17,7 @@ constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Ru
 constexpr wchar_t kRunValue[] = L"CursorMotion";
 constexpr wchar_t kUninstallKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\CursorMotion";
 constexpr wchar_t kAppTitle[] = L"CursorMotion 灵动鼠标";
-constexpr wchar_t kAppVersion[] = L"1.0.1";
+constexpr wchar_t kAppVersion[] = L"1.0.2";
 
 constexpr UINT kMsgTray = WM_APP + 1;
 constexpr UINT kMsgShowSettings = WM_APP + 2;
@@ -69,6 +69,8 @@ struct Config {
     bool customPalette = false;
     uint32_t effectPrimary = 0x4FC3F7;
     uint32_t effectSecondary = 0xFF7AB6;
+
+    bool operator==(const Config&) const = default;
 };
 
 enum class CursorKind : int {

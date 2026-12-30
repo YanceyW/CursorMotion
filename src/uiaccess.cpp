@@ -21,7 +21,7 @@ constexpr wchar_t kUninstallSubKey[] = L"Software\\Microsoft\\Windows\\CurrentVe
 const char kUiAccessManifest[] =
     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
     "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">\n"
-    "  <assemblyIdentity version=\"1.0.1.0\" processorArchitecture=\"amd64\" name=\"CursorMotion\" type=\"win32\"/>\n"
+    "  <assemblyIdentity version=\"1.0.2.0\" processorArchitecture=\"amd64\" name=\"CursorMotion\" type=\"win32\"/>\n"
     "  <description>CursorMotion - lively 2D cursor effects</description>\n"
     "  <trustInfo xmlns=\"urn:schemas-microsoft-com:asm.v3\">\n"
     "    <security>\n"
@@ -150,13 +150,28 @@ bool RunHiddenPowerShell(const std::wstring& scriptText, DWORD& exitCode, DWORD 
         DeleteFileW(ps1.c_str());
         return false;
     }
-    WaitForSingleObject(pi.hProcess, timeoutMs);
+    const DWORD wr = WaitForSingleObject(pi.hProcess, timeoutMs);
+    if (wr == WAIT_TIMEOUT) {
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 2000);
+        exitCode = (DWORD)ERROR_TIMEOUT;
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        DeleteFileW(ps1.c_str());
+        return false;
+    }
     exitCode = 1;
-    GetExitCodeProcess(pi.hProcess, &exitCode);
+    bool waitOk = (wr == WAIT_OBJECT_0);
+    if (waitOk) {
+        GetExitCodeProcess(pi.hProcess, &exitCode);
+    } else {
+        exitCode = GetLastError();
+        if (exitCode == 0) exitCode = 1;
+    }
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     DeleteFileW(ps1.c_str());
-    return true;
+    return waitOk;
 }
 
 void StripAuthenticodeSignature(const std::wstring& exePath) {
@@ -454,10 +469,19 @@ bool SpawnElevated(const std::wstring& exe, const std::wstring& args, bool wait,
     sei.nShow = SW_HIDE;
     if (!ShellExecuteExW(&sei)) return false;
     if (wait && sei.hProcess) {
-        WaitForSingleObject(sei.hProcess, 120000);
-        DWORD rc = 1;
-        GetExitCodeProcess(sei.hProcess, &rc);
-        if (exitCode) *exitCode = rc;
+        const DWORD wr = WaitForSingleObject(sei.hProcess, 120000);
+        if (wr == WAIT_TIMEOUT) {
+            TerminateProcess(sei.hProcess, 1);
+            WaitForSingleObject(sei.hProcess, 2000);
+            if (exitCode) *exitCode = (DWORD)ERROR_TIMEOUT;
+        } else if (wr == WAIT_OBJECT_0) {
+            DWORD rc = 1;
+            GetExitCodeProcess(sei.hProcess, &rc);
+            if (exitCode) *exitCode = rc;
+        } else {
+            DWORD err = GetLastError();
+            if (exitCode) *exitCode = err ? err : 1;
+        }
     }
     if (sei.hProcess) CloseHandle(sei.hProcess);
     return true;

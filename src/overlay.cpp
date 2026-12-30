@@ -11,6 +11,8 @@ static const GUID kIID_IDCompositionDevice = {
     0xc37ea93a, 0xe7aa, 0x450d, {0xb1, 0x6f, 0x97, 0x46, 0xcb, 0x04, 0x07, 0xf3}};
 static const GUID kIID_IDWriteFactory = {
     0xb859ee5a, 0xd838, 0x4b5b, {0xa2, 0xe8, 0x1a, 0xdc, 0x7d, 0x93, 0xdb, 0x48}};
+static const GUID kIID_ID2D1DeviceContext = {
+    0xe8f7fe7a, 0x191c, 0x466d, {0xad, 0x95, 0x97, 0x56, 0x78, 0xbd, 0xa9, 0x98}};
 
 static Overlay* g_overlayForWnd = nullptr;
 
@@ -98,24 +100,16 @@ LRESULT CALLBACK Overlay::WndProcStatic(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 bool Overlay::InitGfx(bool warp) {
     renderer_.AttachTarget(nullptr);
-    if (dc_) dc_->SetTarget(nullptr);
-    for (auto& layer : layers_) {
-        layer.target.Reset();
-        layer.swap.Reset();
-        layer.visual.Reset();
-        layer.w = layer.h = 0;
-    }
-    activeLayer_ = 0;
+    surface_.Reset();
+    visual_.Reset();
     dcompTarget_.Reset();
     dcomp_.Reset();
-    dc_.Reset();
     d2dev_.Reset();
-    dxgiFac_.Reset();
     dxgiDev_.Reset();
     d3dctx_.Reset();
     d3d_.Reset();
-    curSwapW_ = curSwapH_ = 0;
-    curSwapScale_ = 0;
+    surfaceW_ = surfaceH_ = 0;
+    surfaceScale_ = 0.0f;
 
     D3D_FEATURE_LEVEL fl{};
     UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
@@ -141,92 +135,51 @@ bool Overlay::InitGfx(bool warp) {
         if (FAILED(hr)) return false;
     }
     if (FAILED(d2f_->CreateDevice(dxgiDev_.Get(), d2dev_.Put()))) return false;
-    if (FAILED(d2dev_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, dc_.Put()))) return false;
-    dc_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-
-    ComPtr<IDXGIAdapter> adapter;
-    if (FAILED(dxgiDev_->GetAdapter(adapter.Put()))) return false;
-    if (FAILED(adapter->GetParent(IID_IDXGIFactory2, (void**)dxgiFac_.Put()))) return false;
 
     if (!rendererInited_) {
         if (!renderer_.Init(d2f_.Get(), dwrite_.Get())) return false;
         rendererInited_ = true;
     }
 
-    if (FAILED(DCompositionCreateDevice(dxgiDev_.Get(), kIID_IDCompositionDevice, (void**)dcomp_.Put()))) return false;
+    // Pass the D2D device so IDCompositionSurface::BeginDraw can hand back a D2D device context.
+    if (FAILED(DCompositionCreateDevice2(d2dev_.Get(), kIID_IDCompositionDevice, (void**)dcomp_.Put()))) return false;
     if (FAILED(dcomp_->CreateTargetForHwnd(hwnd_, TRUE, dcompTarget_.Put()))) return false;
-    for (auto& layer : layers_) {
-        if (FAILED(dcomp_->CreateVisual(layer.visual.Put()))) return false;
-    }
-    if (FAILED(dcompTarget_->SetRoot(layers_[activeLayer_].visual.Get()))) return false;
-    return true;
+    if (FAILED(dcomp_->CreateVisual(visual_.Put()))) return false;
+    if (FAILED(dcompTarget_->SetRoot(visual_.Get()))) return false;
+    return SUCCEEDED(dcomp_->Commit());
 }
 
 void Overlay::ShutdownGfx() {
     renderer_.AttachTarget(nullptr);
-    if (dc_) dc_->SetTarget(nullptr);
-    for (auto& layer : layers_) {
-        layer.target.Reset();
-        layer.swap.Reset();
-        layer.visual.Reset();
-        layer.w = layer.h = 0;
-    }
-    activeLayer_ = 0;
+    surface_.Reset();
+    visual_.Reset();
     dcompTarget_.Reset();
     dcomp_.Reset();
-    dc_.Reset();
     d2dev_.Reset();
-    dxgiFac_.Reset();
     dxgiDev_.Reset();
     d3dctx_.Reset();
     d3d_.Reset();
-    curSwapW_ = curSwapH_ = 0;
-    curSwapScale_ = 0;
+    surfaceW_ = surfaceH_ = 0;
+    surfaceScale_ = 0.0f;
 }
 
-bool Overlay::CreateSwapSurfaces(int w, int h, float scale) {
+bool Overlay::CreateCompositionSurface(int w, int h, float scale) {
     if (w < 8) w = 8;
     if (h < 8) h = 8;
-    if (dc_) dc_->SetTarget(nullptr);
+    if (surface_ && surfaceW_ == w && surfaceH_ == h && fabsf(surfaceScale_ - scale) <= 0.001f) return true;
+    if (!dcomp_ || !visual_) return false;
     renderer_.AttachTarget(nullptr);
-    for (auto& layer : layers_) layer.target.Reset();
-    for (auto& layer : layers_) {
-        if (!layer.swap) {
-            DXGI_SWAP_CHAIN_DESC1 scd{};
-            scd.Width = (UINT)w;
-            scd.Height = (UINT)h;
-            scd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-            scd.SampleDesc.Count = 1;
-            scd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-            scd.BufferCount = 2;
-            scd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-            scd.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
-            if (FAILED(dxgiFac_->CreateSwapChainForComposition(d3d_.Get(), &scd, nullptr, layer.swap.Put()))) return false;
-            if (FAILED(layer.visual->SetContent(layer.swap.Get()))) return false;
-            layer.w = w;
-            layer.h = h;
-        } else if (layer.w != w || layer.h != h) {
-            if (FAILED(layer.swap->ResizeBuffers(2, (UINT)w, (UINT)h, DXGI_FORMAT_B8G8R8A8_UNORM, 0))) return false;
-            layer.w = w;
-            layer.h = h;
-        }
-        ComPtr<IDXGISurface> surf;
-        if (FAILED(layer.swap->GetBuffer(0, IID_IDXGISurface, (void**)surf.Put()))) return false;
-        D2D1_BITMAP_PROPERTIES1 bp{};
-        bp.pixelFormat.format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        bp.pixelFormat.alphaMode = D2D1_ALPHA_MODE_PREMULTIPLIED;
-        bp.dpiX = 96.0f * scale;
-        bp.dpiY = 96.0f * scale;
-        bp.bitmapOptions = D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW;
-        if (FAILED(dc_->CreateBitmapFromDxgiSurface(surf.Get(), &bp, layer.target.Put()))) return false;
-    }
-    if (FAILED(dcompTarget_->SetRoot(layers_[activeLayer_].visual.Get()))) return false;
-    if (FAILED(dcomp_->Commit())) return false;
-    dc_->SetTarget(layers_[activeLayer_].target.Get());
-    if (!renderer_.AttachTarget(dc_.Get())) return false;
-    curSwapW_ = w;
-    curSwapH_ = h;
-    curSwapScale_ = scale;
+    ComPtr<IDCompositionSurface> surf;
+    if (FAILED(dcomp_->CreateSurface((UINT)w, (UINT)h, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED,
+                                     surf.Put())))
+        return false;
+    if (FAILED(visual_->SetContent(surf.Get()))) return false;
+    // Leave the new content uncommitted: the next frame draws the whole surface and applies the
+    // content, offset and commit together, so a resized surface never shows undefined pixels.
+    surface_ = std::move(surf);
+    surfaceW_ = w;
+    surfaceH_ = h;
+    surfaceScale_ = scale;
     return true;
 }
 
@@ -266,9 +219,9 @@ void Overlay::Run() {
         MonitorCtx mc;
         float s = 1.0f;
         if (GetMonitorCtxAtPoint(pt, mc)) s = mc.scale;
-        int w = (int)lroundf(kBaseW * s);
-        int h = (int)lroundf(kBaseH * s);
-        if (!CreateSwapSurfaces(w, h, s)) ok = false;
+        int w = (int)lroundf(kSurfaceW * s);
+        int h = (int)lroundf(kSurfaceH * s);
+        if (!CreateCompositionSurface(w, h, s)) ok = false;
     }
     gfxOk_.store(ok);
     inited_.store(true);
@@ -315,7 +268,6 @@ void Overlay::Run() {
     float surfOriginX = 0, surfOriginY = 0, surfOriginScale = 0;
     bool surfCentered = false;
     bool drewOnce = false;
-    int boundLayer = -1;
     CursorKind drawnKind = CursorKind::None;
     int drawnTheme = -1;
     uint64_t drawnCfgVer = 0;
@@ -432,11 +384,10 @@ void Overlay::Run() {
                 if (GetMonitorCtxAtPoint(q, qmc)) qs = qmc.scale;
                 ShutdownGfx();
                 bool rok = InitGfx(forceWarp_ || usingWarp_.load());
-                if (rok) rok = CreateSwapSurfaces((int)lroundf(kSurfaceW * qs), (int)lroundf(kSurfaceH * qs), qs);
+                if (rok) rok = CreateCompositionSurface((int)lroundf(kSurfaceW * qs), (int)lroundf(kSurfaceH * qs), qs);
                 gfxOk_.store(rok);
                 surfCentered = false;
                 drewOnce = false;
-                boundLayer = -1;
             }
             schedule(0.25);
             continue;
@@ -619,14 +570,14 @@ void Overlay::Run() {
         auto recreate = [&]() {
             ShutdownGfx();
             bool rok = InitGfx(forceWarp_ || usingWarp_.load());
-            if (rok) rok = CreateSwapSurfaces(winW, winH, scale);
+            if (rok) rok = CreateCompositionSurface(winW, winH, scale);
             gfxOk_.store(rok);
             surfCentered = false;
             drewOnce = false;
         };
 
-        if (winW != curSwapW_ || winH != curSwapH_ || fabsf(scale - curSwapScale_) > 0.001f) {
-            if (!CreateSwapSurfaces(winW, winH, scale)) {
+        if (winW != surfaceW_ || winH != surfaceH_ || fabsf(scale - surfaceScale_) > 0.001f) {
+            if (!CreateCompositionSurface(winW, winH, scale)) {
                 recreate();
                 if (!gfxOk_.load()) {
                     schedule(0.2);
@@ -635,7 +586,6 @@ void Overlay::Run() {
             }
             surfCentered = false;
             drewOnce = false;
-            boundLayer = -1;
         }
 
         bool busy = engine.Busy();
@@ -668,33 +618,36 @@ void Overlay::Run() {
             }
 
             // The overlay HWND stays fixed over the whole virtual screen; DComposition moves the
-            // visual. Empirically (PMv2-aware full-screen window): DComp offsets and swapchain
+            // visual. Empirically (PMv2-aware full-screen window): DComp offsets and surface
             // content map 1:1 to physical pixels, so no DPI conversion is needed here.
-            const int drawLayerIdx = recenter ? (1 - activeLayer_) : activeLayer_;
-            RenderLayer& layer = layers_[drawLayerIdx];
-            if (recenter) {
-                // Stage the offset on the inactive layer; it is not root yet, so the old
-                // visible layer stays untouched until the new frame is ready to be shown.
-                layer.visual->SetOffsetX(surfOriginX - (float)vxOrigin);
-                layer.visual->SetOffsetY(surfOriginY - (float)vyOrigin);
+            RECT updateRect{0, 0, winW, winH};
+            POINT updateOffset{};
+            ComPtr<ID2D1DeviceContext> frameCtx;
+            HRESULT hr = surface_->BeginDraw(&updateRect, kIID_ID2D1DeviceContext, (void**)frameCtx.Put(),
+                                             &updateOffset);
+            if (FAILED(hr) || !frameCtx) {
+                recreate();
+                schedule(0.05);
+                continue;
             }
-            if (boundLayer != drawLayerIdx) {
-                dc_->SetTarget(layer.target.Get());
-                if (!renderer_.AttachTarget(dc_.Get())) {
-                    recreate();
-                    schedule(0.05);
-                    continue;
-                }
-                boundLayer = drawLayerIdx;
+            if (!renderer_.AttachTarget(frameCtx.Get())) {
+                renderer_.AttachTarget(nullptr);
+                surface_->EndDraw();
+                frameCtx.Reset();
+                recreate();
+                schedule(0.05);
+                continue;
             }
-            dc_->SetDpi(96.0f * scale, 96.0f * scale);
-            dc_->BeginDraw();
-            dc_->Clear(D2D1_COLOR_F{0, 0, 0, 0});
+            frameCtx->SetDpi(96.0f * scale, 96.0f * scale);
+            frameCtx->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            const D2D1_MATRIX_3X2_F identity = {1, 0, 0, 1, 0, 0};
+            frameCtx->SetTransform(identity);
+            frameCtx->Clear(D2D1_COLOR_F{0, 0, 0, 0});
             DrawCtx dctx;
             dctx.winX = surfOriginX;
             dctx.winY = surfOriginY;
-            dctx.originX = 0;
-            dctx.originY = 0;
+            dctx.originX = (float)updateOffset.x / scale;
+            dctx.originY = (float)updateOffset.y / scale;
             dctx.scale = scale;
             dctx.kind = kind;
             dctx.timeSec = (float)((double)nowUs / 1e6);
@@ -705,24 +658,29 @@ void Overlay::Run() {
             dctx.monB = sc.monB;
             dctx.kindAppear = appearT;
             renderer_.DrawScene(engine, in, dctx);
-            HRESULT hr = dc_->EndDraw();
-            if (hr == D2DERR_RECREATE_TARGET) {
+            renderer_.AttachTarget(nullptr);
+            hr = surface_->EndDraw();
+            frameCtx.Reset();
+            if (FAILED(hr)) {
                 recreate();
                 schedule(0.05);
                 continue;
             }
-            hr = layer.swap->Present(0, 0);
-            if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+            if (recenter) {
+                hr = visual_->SetOffsetX(surfOriginX - (float)vxOrigin);
+                if (SUCCEEDED(hr)) hr = visual_->SetOffsetY(surfOriginY - (float)vyOrigin);
+                if (FAILED(hr)) {
+                    recreate();
+                    schedule(0.05);
+                    continue;
+                }
+            }
+            // Surface content and the recenter offset become visible in the same atomic commit.
+            hr = dcomp_->Commit();
+            if (FAILED(hr)) {
                 recreate();
                 schedule(0.1);
                 continue;
-            }
-            if (recenter) {
-                // Atomically swap the prepared layer in: offset, content and root change in one
-                // DirectComposition commit, so no stale frame can ever be shown at the new offset.
-                dcompTarget_->SetRoot(layer.visual.Get());
-                dcomp_->Commit();
-                activeLayer_ = drawLayerIdx;
             }
             if (!visible) {
                 ShowWindow(hwnd_, SW_SHOWNOACTIVATE);

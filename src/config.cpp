@@ -88,19 +88,20 @@ uint64_t GetConfigVersion() {
     return g_cfgVersion.load();
 }
 
-void SetConfigAndSave(const Config& in) {
+bool SaveConfigFileAtomic(const Config& in, const std::wstring& path) {
+    if (path.empty()) return false;
     Config c = in;
     NormalizeConfig(c);
-    {
-        std::lock_guard<std::mutex> lk(g_cfgMutex);
-        g_cfg = c;
-        g_cfgVersion.fetch_add(1);
-    }
+    const size_t slash = path.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) EnsureDir(path.substr(0, slash));
 
-    std::wstring path = ConfigPath();
-    EnsureDir(GetAppDataDir());
+    const std::wstring tmp = path + L".tmp." + std::to_wstring(GetCurrentProcessId());
+    DeleteFileW(tmp.c_str());
+    if (FileExists(path) && !CopyFileW(path.c_str(), tmp.c_str(), FALSE)) return false;
+
+    bool ok = true;
     auto W = [&](const wchar_t* sec, const wchar_t* key, const std::wstring& val) {
-        WritePrivateProfileStringW(sec, key, val.c_str(), path.c_str());
+        if (ok && !WritePrivateProfileStringW(sec, key, val.c_str(), tmp.c_str())) ok = false;
     };
     W(L"General", L"Enabled", c.enabled ? L"1" : L"0");
     W(L"Effects", L"Arc", c.arc ? L"1" : L"0");
@@ -126,4 +127,25 @@ void SetConfigAndSave(const Config& in) {
     W(L"Effects", L"SecondaryColor", FormatHexColor(c.effectSecondary));
     W(L"Appearance", L"Theme", std::to_wstring(c.theme));
     W(L"Appearance", L"Fps", std::to_wstring(c.fps));
+    if (!ok) {
+        DeleteFileW(tmp.c_str());
+        return false;
+    }
+    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(tmp.c_str());
+        return false;
+    }
+    return true;
+}
+
+bool SetConfigAndSave(const Config& in) {
+    Config c = in;
+    NormalizeConfig(c);
+    {
+        std::lock_guard<std::mutex> lk(g_cfgMutex);
+        g_cfg = c;
+        g_cfgVersion.fetch_add(1);
+    }
+    EnsureDir(GetAppDataDir());
+    return SaveConfigFileAtomic(c, ConfigPath());
 }

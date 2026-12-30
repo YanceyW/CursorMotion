@@ -2,7 +2,7 @@
 
 CursorMotion 是公开的 MIT 开源项目。正式发布包计划通过 [SignPath Foundation](https://signpath.org/) 的免费开源代码签名服务签名；签名在 GitHub Actions 的 Windows runner 上由 SignPath.io 的 HSM 完成，可解决 Windows SmartScreen 的“未知发布者 / 无法识别的应用”问题（Edge 的“很少有人下载”下载信誉提示可能仍会短暂存在）。
 
-> 当前状态：正式版本号已重置为从 **v1.0.0** 开始，旧版本 Releases/Tags 已清理；仓库内两阶段签名流水线、PE 版本元数据和校验脚本已准备好，但尚未向 SignPath 提交申请、也未配置 SignPath 凭据。当前 v1.0.1 仍为先行发布的未签名构建（便于申请审核与测试更新），SignPath 获批并配置好凭据后将改用签名包发布后续版本。签名工作流仍是发布流水线的强制步骤：没有配置 SignPath 凭据时，GitHub Actions 的 Release 工作流会直接失败，不会误发未签名安装包。日常本地构建仍可使用 `build.ps1` 生成未签名测试产物。
+> 当前状态：正式版本号已重置为从 **v1.0.0** 开始，旧版本 Releases/Tags 已清理；仓库内两阶段签名流水线、PE 版本元数据和校验脚本已准备好，但尚未向 SignPath 提交申请、也未配置 SignPath 凭据。当前 v1.0.2 仍为先行发布的未签名构建（便于申请审核与测试更新），SignPath 获批并配置好凭据后将改用签名包发布后续版本。签名工作流仍是发布流水线的强制步骤：没有配置 SignPath 凭据时，GitHub Actions 的 Release 工作流会直接失败，不会误发未签名安装包。日常本地构建仍可使用 `build.ps1` 生成未签名测试产物。
 
 ## 1. 两阶段签名流程
 

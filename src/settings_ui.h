@@ -77,12 +77,17 @@ public:
     void SnapshotOpenFamilyDropdown(int family);
     void SnapshotFocusColorField(int which);
     UiRect SnapshotSaveButtonRect() const { return layout_.btnSave; }
+    UiRect SnapshotContentRect() const { return layout_.content; }
+    UiRect SnapshotPreviewCardRect() const { return layout_.previewCard; }
     UiRect SnapshotSensitivitySliderRect() const { return layout_.sensSlider; }
     UiRect SnapshotIntensitySliderRect() const { return layout_.intenSlider; }
     UiRect SnapshotFpsSliderRect() const { return layout_.fpsSlider; }
     UiRect SnapshotDimTextRowRect() const { return layout_.dimTextRow; }
     UiRect SnapshotDimHandRowRect() const { return layout_.dimHandRow; }
     UiRect SnapshotTiltRowRect() const { return layout_.tiltRow; }
+    UiRect SnapshotScrollTrackRect() const { return layout_.scrollTrack; }
+    UiRect SnapshotScrollThumbRect() const { return layout_.scrollThumb; }
+    float SnapshotContentScroll() const { return contentScroll_; }
 
 private:
     struct Layout {
@@ -111,6 +116,12 @@ private:
         UiRect arcSwitch;
         UiRect tiltRow;
         UiRect tiltSwitch;
+        UiRect scrollTrack;
+        UiRect scrollThumb;
+        UiRect scrollUp;
+        UiRect scrollDown;
+        float scrollInnerTop = 0;
+        float scrollInnerH = 0;
         // Palette
         UiRect palModes[2];
         UiRect palSwatch[2];
@@ -150,6 +161,10 @@ private:
     };
 
     void BuildLayout();
+    void UpdateScrollLayout();
+    void ScrollContentTo(float scroll);
+    void ScrollContentBy(float delta);
+    void ScrollToThumbTop(float thumbTop);
     void RefreshPreview();
     void EnsurePreviewSize();
     void StopEditingColor();
@@ -253,6 +268,8 @@ private:
     int activeId_ = 0;
     int focusId_ = 0;
     int sliderDrag_ = 0;
+    int scrollDrag_ = 0;
+    float scrollDragOffset_ = 0.0f;
     bool hoverHand_ = false;
     int openDropdown_ = 0;  // family + 1, or 0
     int dropHover_ = -1;

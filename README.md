@@ -15,7 +15,7 @@ Windows 系统级「灵动鼠标指针」托盘应用：全套 **16 种纯平 2D
 - **45 款可选特效**：移动拖尾 11 款、光晕呼吸 8 款、点击特效 9 款、晃动聚光 6 款、拖拽特效 6 款、滚轮提示 5 款；点击星光、拖尾星屑、光晕星环/星轨、聚光星环等均使用真正的星形。默认：移动拖尾=流光，光晕呼吸=星轨，点击=烟花，晃动聚光=星环，拖拽=牵引线，滚轮=圆环；微弧拖尾关闭，特效强度为「强」。效果色默认跟随主题，也可自定义 `#RRGGBB` 与全局强度；粒子池有固定上限，按距离发射，不随帧率膨胀。
 - **指针避让（默认开启）**：鼠标变为 I 形文本指针时，自动在 0.10 秒内线性淡化光晕、拖尾、粒子等附加特效，方便选择文本；变为手形可交互指针（悬停按钮/链接等）时同样淡化其它特效，避免遮挡点击位置。指针本体始终保持清晰，两个开关可在设置「外观 → 指针避让」中独立关闭。
 - **自绘四页设置 + 实时预览**：特效/配色/外观/系统四页，6 类样式卡片、指针摆头与微弧拖尾开关、取色器与 `#RRGGBB` 输入；右侧实时预览支持「全部」与 6 类单独循环演示，左浅右深背景同时检查可读性，效果关闭时也能单独预览（「全部」包含指针摆头，单类预览保持隔离）。设置窗口全局唯一，重复打开只会激活已有面板；「保存」仅保存并保持面板打开，由右上角关闭按钮关闭。
-- **代码签名政策**：正式发布从 **v1.0.0** 开始，将使用 [SignPath Foundation](https://signpath.org) 提供的免费开源代码签名（GitHub Actions + SignPath.io HSM）；当前 v1.0.1 仍为未签名先行构建（用于申请审核与测试更新），SignPath 获批后将使用签名包发布后续版本。安装包哈希发布在 `SHA256SUMS.txt` 与 `update.json`；接入要求与步骤见 [docs/SIGNPATH.md](docs/SIGNPATH.md)。
+- **代码签名政策**：正式发布从 **v1.0.0** 开始，将使用 [SignPath Foundation](https://signpath.org) 提供的免费开源代码签名（GitHub Actions + SignPath.io HSM）；当前 v1.0.2 仍为未签名先行构建（用于申请审核与测试更新），SignPath 获批后将使用签名包发布后续版本。安装包哈希发布在 `SHA256SUMS.txt` 与 `update.json`；接入要求与步骤见 [docs/SIGNPATH.md](docs/SIGNPATH.md)。
 - **应用自绘光标自动让位**：浏览器中键自动滚动、画笔等应用直接绘制、不在 16 个系统槽位内的光标保持原生显示；覆盖层立即停止发射并清除全部拖尾/粒子/聚光等附加特效，避免叠在无法替换的图标上。
 - **UIAccess 增强显示（可选）**：将本机自签名的 `uiAccess="true"` 副本安装到 `C:\Program Files\CursorMotion`，实测覆盖开始菜单 / Windows 搜索 / 任务视图 / Alt+Tab 等系统界面（个别界面若仍被系统遮挡则保留原生兜底）；未启用时自动退回 Windows 原生指针兜底。界面中统一称为「增强显示」，不展示安装细节与技术术语。
 - **内置更新器（国内可用）**：设置「系统」页与托盘菜单均可点「检查更新」，在图形化更新窗口中依次查看检查更新 → 下载安装包 → 校验文件 → 开始安装四个阶段：支持可滚动更新说明、下载进度/已下载大小/总量/实时网速/预计剩余时间与取消下载；校验通过后可点「开始安装」，安装器显示安装进度与完成提示并自动重启，启动后托盘气泡确认更新完成。更新源依次尝试自定义地址、jsDelivr `@mirror` 镜像、GitHub Releases 清单、`@main` 与 raw 兜底，按 `url`/`mirrors` 多源下载并校验大小与 SHA-256，保留原设置。发布时 CI 自动维护孤儿 `mirror` 分支（update.json + 安装器），见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
@@ -98,7 +98,7 @@ Windows 系统级「灵动鼠标指针」托盘应用：全套 **16 种纯平 2D
 
 - 仅当构建时通过 `-Repo 用户名/仓库名`（或 `-Mirror` / 运行时 `[Update] Url=`）写入真实更新源时，设置「系统」页才显示「检查更新」；本地开发构建（占位 `OWNER/CursorMotion`）直接隐藏该入口，界面不出现任何 `config.ini`/GitHub 配置说明。`tools/package_release.ps1` 也会拒绝在未提供真实 `-Repo` 时打包发布包。
 - 点击「检查更新」后：
-  - 依次尝试更新清单：`config.ini [Update] Url=`（自定义）→ 构建时 `-Mirror` → `cdn.jsdelivr.net/gh/<repo>@mirror/update.json`（**国内镜像**）→ `github.com/<repo>/releases/latest/download/update.json`（GitHub 权威兜底）→ `cdn.jsdelivr.net/gh/<repo>@main/update.json` → `raw.githubusercontent.com/<repo>/main/update.json`
+  - 依次尝试更新清单：`config.ini [Update] Url=`（自定义，仅支持 `https://`）→ 构建时 `-Mirror` → `cdn.jsdelivr.net/gh/<repo>@mirror/update.json`（**国内镜像**）→ `github.com/<repo>/releases/latest/download/update.json`（GitHub 权威兜底）→ `cdn.jsdelivr.net/gh/<repo>@main/update.json` → `raw.githubusercontent.com/<repo>/main/update.json`；清单必须提供合法 `sha256`、正数 `size` 与 HTTPS 下载地址，下载前会校验字段并限制响应体积
   - 更新窗口顶部固定显示四步状态（检查更新 / 下载安装包 / 校验文件 / 开始安装）：发现新版本时显示版本号、当前版本、安装包大小与可滚动的更新内容；点击「立即更新」后依次尝试清单 `url` 与 `mirrors`（打包时自动包含 jsDelivr 安装器地址，可再追加 Gitee/GitCode 等）下载安装包到 `%APPDATA%\CursorMotion\Update\`，实时显示进度条、已下载/总量、网速与预计剩余时间，并可随时取消下载
   - 下载完成后自动校验大小与 SHA-256；校验通过显示「更新已准备就绪」，点击「开始安装」后启动安装器并退出主程序。安装器更新界面先显示安装中，再显示安装完成与正在重启软件，随后自动启动新版本；新版本启动后托盘气泡提示「更新完成」。安装过程保留原安装目录、开机自启与增强显示设置。检查或下载失败时可直接重试、打开发布页手动下载或关闭
 - 仓库/镜像配置：
@@ -144,7 +144,7 @@ CI（`.github/workflows/release.yml`）会自动校验 tag 与 `kAppVersion` 一
   - 配色：跟随主题或自定义主色与点缀色（取色器 + `#RRGGBB` 输入 + 交换 + 恢复主题色）、特效强度滑块（轻/标准/强）
   - 外观：5 套主题、动画流畅度滑块（自动 / 60 / 120 / 144 / 240）、指针避让（文本选择时淡化特效 / 可交互控件时淡化特效，默认开启）
   - 系统：开机自启、增强显示、检查更新（仅构建时写入真实更新源才显示）、恢复默认、暂停并还原系统指针
-  - 「保存」提交全部设置并热生效，面板保持打开并提示「已保存」；关闭请点右上角关闭按钮（未保存的修改不生效）；同一时间只保留一个设置窗口；预览仅在设置窗口可见时运行
+  - 「保存」提交全部设置并热生效，面板保持打开并提示「已保存」；关闭时如存在未保存修改会提示保存/放弃/取消，保存失败会给出原因；同一时间只保留一个设置窗口；预览仅在设置窗口位于前台且可见时重绘；窗口可拖动边缘调整大小或最大化，宽度较窄时会折叠预览区以保证内容不重叠
 - **配置文件**：`%APPDATA%\CursorMotion\config.ini`（首次运行自动生成）。旧版配置键完全兼容；开关与样式键：`Arc/PointerTilt/TrailStyle/GlowStyle/ClickStyle/FocusStyle/DragStyle/ScrollStyle/FocusSensitivity/EffectIntensity/PaletteMode/PrimaryColor/SecondaryColor/DimOnText/DimOnHand`（缺少 `PointerTilt` 的旧配置默认视为开启）
 - **锁屏 / UAC**：自动暂停并在解锁回桌面后恢复
 
@@ -179,7 +179,7 @@ CI（`.github/workflows/release.yml`）会自动校验 tag 与 `kAppVersion` 一
 | 重绘策略 | 连续光晕/星环上限 30fps；有限动画按活动帧率；静止且无连续动画跳过 D2D；锁屏/暂停 0 渲染；事件唤醒 ≤4ms |
 | 软件光栅基准（本次） | 默认场景 0.215 ms/帧；重组合（极光 + 烟花拖尾 + 烟花点击，92 粒子）0.503 ms/帧；引擎更新 0.089 µs/次（600×420@96dpi，300 帧） |
 | 自测 | `--selftest` ALL PASS（含 45 款样式可见反馈、指针避让线性淡出、指针摆头物理与设置联动、新默认值与预览时间线）；`--render-preview` 全部联络表（含 6 类样式、`stars_closeup` 与 `tilt_states`）正常；`--render-settings` 8 张界面快照与 `pointer-dim=OK`、`pointer-tilt=OK` 正常；`--benchmark` 退出码 0 |
-| 私有内存 / 持续 CPU | 本次未重新实测百分比；基线仍为 D3D11 + D2D1 + DComp 设备，预览仅在设置窗口可见时运行 |
+| 私有内存 / 持续 CPU | 本次未重新实测百分比；基线仍为 D3D11 + D2D1 + DComp 设备，设置预览仅在前台且可见时定时重绘 |
 | UIAccess 实机 | Program Files 副本 Authenticode 签名 Valid、进程 `TokenUIAccess=1`；开始菜单 / Windows 搜索 / Alt+Tab / 任务视图打开期间 `hidden=16/16` 且截屏可见主题指针绘制在系统界面之上 |
 | 显示刷新率检测 | 本机 `EnumDisplaySettings` 返回 240Hz；默认跟随 |
 | 崩溃安全 | 强制杀进程后系统箭头残留透明 → 再次启动自动 `SPI_SETCURSORS` 自愈并重接管；正常退出必恢复 |
@@ -202,7 +202,8 @@ src/
 ├─ settings_ui.h/.cpp  自绘四页设置界面（Direct2D/DirectWrite 卡片、开关、下拉、离散滑块、取色器、实时预览画布）
 ├─ settings_preview.h/.cpp  PreviewRunner 预览时间线：全部/单类循环、拖拽/滚轮/聚光事件模拟
 ├─ settings_dlg.cpp  设置窗口宿主：单实例激活、模态循环、DPI、动作接线、UIA/更新入口、保存（不关闭）
-├─ overlay.h/.cpp  D3D11(HARDWARE→WARP 回退) + D2D1 + DComp + DXGI flip-model 透明覆盖层；
+├─ overlay.h/.cpp  D3D11(HARDWARE→WARP 回退) + D2D1 + DComp 单个 IDCompositionSurface/visual 透明覆盖层；
+│                  每帧绘制后以一次 Commit 原子提交内容与重定位偏移，避免旧帧闪现；
 │                  每帧 GetCursorInfo + 位图标记识别 16 种光标；应用自绘光标让位（暂停附加特效）；
 │                  置顶窗重新置顶；高阶层级检测 + 原生兜底（UIAccess 模式下跳过回退）；跟随刷新率
 ├─ cursor.h/.cpp   16 个系统光标槽位透明化 + 不可见位图标记；保存原始副本并完整恢复
@@ -260,7 +261,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 - Privacy policy: [docs/PRIVACY.md](docs/PRIVACY.md)
 - Signing setup and verification: [docs/SIGNPATH.md](docs/SIGNPATH.md)
 
-正式发布从 **v1.0.0** 开始；签名流水线启用后，正式发布包将由 GitHub Actions 在 GitHub-hosted Windows runner 上从公开源码构建，经 SignPath.io HSM 签名后发布，每次发布需维护者手动批准签名请求；当前 v1.0.1 仍为未签名先行构建，待 SignPath 审核通过后改用签名发布。
+正式发布从 **v1.0.0** 开始；签名流水线启用后，正式发布包将由 GitHub Actions 在 GitHub-hosted Windows runner 上从公开源码构建，经 SignPath.io HSM 签名后发布，每次发布需维护者手动批准签名请求；当前 v1.0.2 仍为未签名先行构建，待 SignPath 审核通过后改用签名发布。
 
 ## 开发构建
 

@@ -1,4 +1,5 @@
 #include "selftest.h"
+#include "config.h"
 #include "engine.h"
 #include "settings_preview.h"
 #include "settings_ui.h"
@@ -986,6 +987,48 @@ int RunSelfTest(const std::wstring& outPath) {
                  "effects page tilt switch toggles config and switches preview to All");
     }
     {
+        SettingsUi ui;
+        ui.SetSize(820.0f, 540.0f, 1.0f);
+        ui.SetState(Config{}, true, true);
+        ui.SetPage(SettingsPage::Effects);
+
+        UiRect track = ui.SnapshotScrollTrackRect();
+        const float gx = (track.l + track.r) * 0.5f;
+        ui.OnMouseDown(gx, track.b - 7.0f);
+        ui.OnMouseUp(gx, track.b - 7.0f);
+        const float afterArrow = ui.SnapshotContentScroll();
+        const bool arrowOk = afterArrow > 40.0f && ui.GetConfig().pointerTilt;
+
+        ui.SetState(Config{}, true, true);
+        ui.SetPage(SettingsPage::Effects);
+        track = ui.SnapshotScrollTrackRect();
+        const UiRect thumb0 = ui.SnapshotScrollThumbRect();
+        const float grabY = thumb0.t + fminf(12.0f, thumb0.H() * 0.5f);
+        ui.OnMouseDown((track.l + track.r) * 0.5f, grabY);
+        ui.OnMouseMove((track.l + track.r) * 0.5f, track.b + 30.0f);
+        ui.OnMouseUp((track.l + track.r) * 0.5f, track.b + 30.0f);
+        const float atBottom = ui.SnapshotContentScroll();
+        const UiRect thumbBottom = ui.SnapshotScrollThumbRect();
+        const UiRect tiltRow = ui.SnapshotTiltRowRect();
+        const bool dragOk = atBottom > afterArrow + 100.0f && thumbBottom.b <= track.b - 14.5f &&
+                            tiltRow.t >= 84.0f && tiltRow.b <= 460.5f;
+        sw.Check(arrowOk && dragOk, "settings scrollbar arrow click and thumb drag scroll the effects page");
+    }
+    {
+        SettingsUi ui;
+        ui.SetState(Config{}, true, true);
+        ui.SetSize(700.0f, 520.0f, 1.0f);
+        ui.SetPage(SettingsPage::Effects);
+        const UiRect content = ui.SnapshotContentRect();
+        const UiRect preview = ui.SnapshotPreviewCardRect();
+        const bool compactOk = preview.W() <= 0.5f && content.r <= 700.0f - 20.0f && content.W() > 400.0f;
+        ui.SetSize(980.0f, 620.0f, 1.0f);
+        const UiRect previewWide = ui.SnapshotPreviewCardRect();
+        const bool restoreOk = previewWide.W() >= 270.0f && ui.SnapshotContentRect().r < previewWide.l;
+        sw.Check(compactOk && restoreOk,
+                 "settings compact layout hides preview below 820 DIP and restores it when widened");
+    }
+    {
         sw.Check(updater::FormatByteSize(0) == L"0 B" && updater::FormatByteSize(1536) == L"1.5 KB" &&
                      updater::FormatByteSize(3ULL * 1024 * 1024 + 512 * 1024) == L"3.5 MB",
                  "update download byte size formatting");
@@ -997,6 +1040,35 @@ int RunSelfTest(const std::wstring& outPath) {
                      updater::FormatEta(80) == L"约 1 分 20 秒" && updater::FormatEta(3600) == L"约 1 小时 0 分" &&
                      updater::FormatEta(-1).empty(),
                  "update download ETA formatting");
+        sw.Check(updater::SelfTestManifestValidation(), "update manifest validation rejects missing/bad metadata");
+    }
+
+    {
+        wchar_t tmpDir[MAX_PATH] = {};
+        GetTempPathW(MAX_PATH, tmpDir);
+        const std::wstring path =
+            std::wstring(tmpDir) + L"CursorMotion_config_test_" + std::to_wstring(GetCurrentProcessId()) + L".ini";
+        const std::wstring tmpPath = path + L".tmp." + std::to_wstring(GetCurrentProcessId());
+        DeleteFileW(path.c_str());
+        DeleteFileW(tmpPath.c_str());
+        Config c;
+        c.pointerTilt = false;
+        c.theme = 2;
+        c.fps = 144;
+        c.effectPrimary = 0x123456;
+        const bool saved = SaveConfigFileAtomic(c, path);
+        c.pointerTilt = true;
+        c.theme = 3;
+        c.fps = 120;
+        const bool saved2 = SaveConfigFileAtomic(c, path);
+        const bool readBack = saved && saved2 &&
+                              GetPrivateProfileIntW(L"Effects", L"PointerTilt", 0, path.c_str()) == 1 &&
+                              GetPrivateProfileIntW(L"Appearance", L"Theme", -1, path.c_str()) == 3 &&
+                              GetPrivateProfileIntW(L"Appearance", L"Fps", -1, path.c_str()) == 120;
+        const bool noTemp = GetFileAttributesW(tmpPath.c_str()) == INVALID_FILE_ATTRIBUTES;
+        DeleteFileW(path.c_str());
+        DeleteFileW(tmpPath.c_str());
+        sw.Check(readBack && noTemp, "config atomic save writes valid config without leftover temp file");
     }
 
     std::string finalText = sw.text + (sw.fails == 0 ? "ALL PASS\r\n" : "FAILURES\r\n");

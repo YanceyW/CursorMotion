@@ -229,9 +229,10 @@ LRESULT CALLBACK TrayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 
 }  // namespace
 
-void AppApplyConfig(const Config& cfg) {
-    SetConfigAndSave(cfg);
+bool AppApplyConfig(const Config& cfg) {
+    const bool saved = SetConfigAndSave(cfg);
     ApplyEffective();
+    return saved;
 }
 
 int RunApp(HINSTANCE hInst, bool forceWarp) {

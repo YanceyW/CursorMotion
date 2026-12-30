@@ -30,6 +30,9 @@ struct SettingsHost {
     bool pickerBusy = false;
     COLORREF custColors[16]{};
     int64_t lastTickUs = 0;
+    Config savedCfg;
+    bool savedAutoStart = false;
+    std::wstring lastSaveError;
     SettingsUi ui;
     Renderer renderer;
     ComPtr<ID2D1Factory1> d2f;
@@ -104,19 +107,47 @@ void PickColor(SettingsHost* host, int which) {
     InvalidateRect(host->hwnd, nullptr, FALSE);
 }
 
+bool IsSettingsDirty(const SettingsHost* host) {
+    if (!host) return false;
+    return !(host->ui.GetConfig() == host->savedCfg) || host->ui.AutoStart() != host->savedAutoStart;
+}
+
+bool TrySaveSettings(SettingsHost* host) {
+    if (!host || !host->hwnd) return false;
+    host->lastSaveError.clear();
+    int bad = -1;
+    if (!host->ui.ValidateColor(&bad)) {
+        host->lastSaveError = bad == 0 ? L"主色格式不正确，请检查后再保存。" : L"点缀色格式不正确，请检查后再保存。";
+        host->ui.SetStatusNote(bad == 0 ? L"主色格式不正确" : L"点缀色格式不正确", 3.2f);
+        InvalidateRect(host->hwnd, nullptr, FALSE);
+        return false;
+    }
+    const bool cfgSaved = AppApplyConfig(host->ui.GetConfig());
+    const bool autoSaved = SetAutostartEnabled(host->ui.AutoStart());
+    if (cfgSaved) host->savedCfg = GetConfig();
+    if (autoSaved) host->savedAutoStart = host->ui.AutoStart();
+    if (cfgSaved && autoSaved) {
+        host->ui.SetStatusNote(L"已保存", 2.6f);
+        InvalidateRect(host->hwnd, nullptr, FALSE);
+        return true;
+    }
+    if (!cfgSaved && !autoSaved)
+        host->lastSaveError = L"保存失败：无法写入配置文件和开机自启设置，请检查权限后重试。";
+    else if (!cfgSaved)
+        host->lastSaveError = L"已更新开机自启，但配置写入失败，请检查配置目录权限后重试。";
+    else
+        host->lastSaveError = L"配置已保存，但开机自启设置失败，请检查注册表权限后重试。";
+    host->ui.SetStatusNote(host->lastSaveError, 4.0f);
+    InvalidateRect(host->hwnd, nullptr, FALSE);
+    return false;
+}
+
 void HandleActions(SettingsHost* host) {
     if (!host || !IsWindow(host->hwnd)) return;
     const UiAction a = host->ui.ConsumeAction();
     if (a == UiAction::None) return;
     if (a == UiAction::Save) {
-        int bad = -1;
-        if (!host->ui.ValidateColor(&bad)) {
-            InvalidateRect(host->hwnd, nullptr, FALSE);
-            return;
-        }
-        SetAutostartEnabled(host->ui.AutoStart());
-        AppApplyConfig(host->ui.GetConfig());
-        host->ui.SetStatusNote(L"已保存", 2.6f);
+        TrySaveSettings(host);
         return;
     }
     if (a == UiAction::PickPrimary) {
@@ -130,7 +161,12 @@ void HandleActions(SettingsHost* host) {
     if (a == UiAction::RestorePointer) {
         Config live = GetConfig();
         live.enabled = false;
-        AppApplyConfig(live);
+        const bool saved = AppApplyConfig(live);
+        if (saved) {
+            host->savedCfg = GetConfig();
+        } else {
+            host->ui.SetStatusNote(L"已暂停并还原光标，但配置保存失败", 4.0f);
+        }
         InvalidateRect(host->hwnd, nullptr, FALSE);
         return;
     }
@@ -141,6 +177,10 @@ void HandleActions(SettingsHost* host) {
                             L"关闭时需要一次管理员确认，是否继续？",
                             L"CursorMotion 系统界面显示", MB_YESNO | MB_ICONQUESTION) != IDYES)
                 return;
+            if (IsSettingsDirty(host) && !TrySaveSettings(host)) {
+                MessageBoxW(host->hwnd, host->lastSaveError.c_str(), L"CursorMotion 设置", MB_OK | MB_ICONWARNING);
+                return;
+            }
             if (!uiaccess::LaunchRemove())
                 MessageBoxW(host->hwnd, L"未能完成管理员确认（已取消或系统拒绝）。", L"CursorMotion",
                             MB_OK | MB_ICONWARNING);
@@ -152,6 +192,10 @@ void HandleActions(SettingsHost* host) {
                             L"需要一次管理员确认；关闭系统界面显示或卸载程序时会自动还原。是否继续？",
                             L"CursorMotion 系统界面显示", MB_YESNO | MB_ICONQUESTION) != IDYES)
                 return;
+            if (IsSettingsDirty(host) && !TrySaveSettings(host)) {
+                MessageBoxW(host->hwnd, host->lastSaveError.c_str(), L"CursorMotion 设置", MB_OK | MB_ICONWARNING);
+                return;
+            }
             if (!uiaccess::LaunchInstall(false))
                 MessageBoxW(host->hwnd, L"未能完成管理员确认（已取消或系统拒绝）。", L"CursorMotion",
                             MB_OK | MB_ICONWARNING);
@@ -207,6 +251,32 @@ LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
         }
         case WM_ERASEBKGND:
             return 1;
+        case WM_GETMINMAXINFO: {
+            if (host) {
+                MINMAXINFO* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
+                const float sc = host->scale > 0.1f ? host->scale : 1.0f;
+                RECT rc{0, 0, (int)ceilf(600.0f * sc), (int)ceilf(440.0f * sc)};
+                const DWORD style = (DWORD)GetWindowLongPtrW(hwnd, GWL_STYLE);
+                const DWORD exStyle = (DWORD)GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                AdjustWindowRectEx(&rc, style, FALSE, exStyle);
+                mmi->ptMinTrackSize.x = rc.right - rc.left;
+                mmi->ptMinTrackSize.y = rc.bottom - rc.top;
+                return 0;
+            }
+            break;
+        }
+        case WM_ACTIVATE:
+            if (host && LOWORD(wParam) != WA_INACTIVE) {
+                host->lastTickUs = QpcNowUs();
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            break;
+        case WM_SETFOCUS:
+            if (host) {
+                host->lastTickUs = QpcNowUs();
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            break;
         case WM_SIZE:
             if (host && host->rt) {
                 UpdateLayout(host);
@@ -227,11 +297,11 @@ LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
         }
         case WM_TIMER:
             if (wParam == kTimerId && host) {
-                const int64_t now = QpcNowUs();
-                float dt = (float)((double)(now - host->lastTickUs) / 1e6);
-                host->lastTickUs = now;
-                dt = Clampf(dt, 0.001f, 0.05f);
-                if (IsWindowVisible(hwnd) && !IsIconic(hwnd)) {
+                if (GetForegroundWindow() == hwnd && IsWindowVisible(hwnd) && !IsIconic(hwnd)) {
+                    const int64_t now = QpcNowUs();
+                    float dt = (float)((double)(now - host->lastTickUs) / 1e6);
+                    host->lastTickUs = now;
+                    dt = Clampf(dt, 0.001f, 0.05f);
                     host->ui.AdvancePreview(dt);
                     InvalidateRect(hwnd, nullptr, FALSE);
                 }
@@ -341,6 +411,15 @@ LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
             return 0;
         }
         case WM_CLOSE:
+            if (host && IsSettingsDirty(host)) {
+                const int r = MessageBoxW(hwnd, L"有尚未保存的修改，是否保存后关闭？", L"CursorMotion 设置",
+                                          MB_YESNOCANCEL | MB_ICONQUESTION);
+                if (r == IDCANCEL) return 0;
+                if (r == IDYES && !TrySaveSettings(host)) {
+                    MessageBoxW(hwnd, host->lastSaveError.c_str(), L"保存失败", MB_OK | MB_ICONWARNING);
+                    return 0;
+                }
+            }
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY:
@@ -384,6 +463,8 @@ void ShowSettingsDialog(HINSTANCE hInst, HWND owner) {
     SettingsHost host;
     host.inst = hInst;
     host.owner = owner;
+    host.savedCfg = GetConfig();
+    host.savedAutoStart = IsAutostartEnabled();
     {
         HDC sdc = GetDC(nullptr);
         host.dpi = sdc ? (UINT)GetDeviceCaps(sdc, LOGPIXELSX) : 96;
@@ -399,7 +480,7 @@ void ShowSettingsDialog(HINSTANCE hInst, HWND owner) {
     const int workW = mi.rcWork.right - mi.rcWork.left;
     const int workH = mi.rcWork.bottom - mi.rcWork.top;
 
-    const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MAXIMIZEBOX;
     const DWORD exStyle = WS_EX_APPWINDOW;
     RECT rc{0, 0, (int)(980.0f * host.scale), (int)(620.0f * host.scale)};
     AdjustWindowRectEx(&rc, style, FALSE, exStyle);

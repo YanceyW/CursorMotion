@@ -27,4 +27,7 @@ void CheckAndPrompt(HWND owner);
 // Returns 0 on success. Writes a human-readable report to outPath when non-empty.
 int RunUpdateSelfTest(const std::wstring& manifestUrl, const std::wstring& outPath);
 
+// Offline validation tests for manifest fields and URL/path hardening.
+bool SelfTestManifestValidation();
+
 }  // namespace updater

@@ -4,6 +4,7 @@
 
 Config GetConfig();
 uint64_t GetConfigVersion();
-void SetConfigAndSave(const Config& c);
+bool SetConfigAndSave(const Config& c);
+bool SaveConfigFileAtomic(const Config& c, const std::wstring& path);
 void LoadConfig();
 bool ConfigFileCreatedOnLoad();
