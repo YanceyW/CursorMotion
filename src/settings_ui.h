@@ -82,6 +82,7 @@ public:
     UiRect SnapshotFpsSliderRect() const { return layout_.fpsSlider; }
     UiRect SnapshotDimTextRowRect() const { return layout_.dimTextRow; }
     UiRect SnapshotDimHandRowRect() const { return layout_.dimHandRow; }
+    UiRect SnapshotTiltRowRect() const { return layout_.tiltRow; }
 
 private:
     struct Layout {
@@ -108,6 +109,8 @@ private:
         UiRect sensSlider;
         UiRect arcRow;
         UiRect arcSwitch;
+        UiRect tiltRow;
+        UiRect tiltSwitch;
         // Palette
         UiRect palModes[2];
         UiRect palSwatch[2];

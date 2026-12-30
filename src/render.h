@@ -45,7 +45,8 @@ private:
     D2D1_COLOR_F Accent2(float a) const;
     bool BuildSvgGeometry(const wchar_t* d, ComPtr<ID2D1PathGeometry>& out);
     bool BuildShapeGeometries();
-    void DrawArrowArt(D2D1_POINT_2F p, float press, float dragStretch, float stretchAngle, bool shadow, float alpha = 1.0f);
+    void DrawArrowArt(D2D1_POINT_2F p, float press, float dragStretch, float stretchAngle, float rotation,
+                      bool shadow, float alpha = 1.0f);
     void DrawStar(D2D1_POINT_2F c, float radius, float rotation, int kind, uint32_t rgb, float alpha);
     void DrawGlowOrb(D2D1_POINT_2F c, float radius, uint32_t rgb, float alpha);
     void DrawPetal(D2D1_POINT_2F c, float radius, float rotation, uint32_t rgb, float alpha);

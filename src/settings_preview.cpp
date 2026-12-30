@@ -50,6 +50,13 @@ void PreviewRunner::BuildSegments() {
             segs_.push_back({f, t, d});
             t += d;
         }
+        // Pointer tilt is an always-on pointer modifier, not a style family. If it is the only
+        // enabled effect, still drive the preview pointer so toggling it on shows visible motion.
+        if (segs_.empty() && cfg_.enabled && cfg_.pointerTilt) {
+            const float d = DurationFor(PreviewMode::Trail, false);
+            segs_.push_back({PreviewMode::Trail, 0.0f, d});
+            t = d;
+        }
         total_ = t;
         if (segs_.empty()) paused_ = true;
     } else if (mode_ > PreviewMode::All && mode_ < PreviewMode::Count) {
@@ -88,12 +95,14 @@ void PreviewRunner::RebuildInput() {
     input_.scrollStyle = static_cast<ScrollStyle>(ClampStyle(cfg_.scrollStyle, kScrollStyleCount, kDefaultScrollStyle));
     if (!cfg_.enabled || paused_ || segs_.empty()) {
         input_.arc = false;
+        input_.pointerTilt = false;
         input_.trail = input_.glow = input_.clickBounce = input_.focus = input_.dragInertia = input_.scroll = false;
         input_.dimOnText = input_.dimOnHand = false;
         return;
     }
     if (mode_ == PreviewMode::All) {
         input_.arc = cfg_.arc;
+        input_.pointerTilt = cfg_.pointerTilt;
         input_.trail = cfg_.trail;
         input_.glow = cfg_.glow;
         input_.clickBounce = cfg_.clickBounce;
@@ -103,6 +112,7 @@ void PreviewRunner::RebuildInput() {
         return;
     }
     input_.arc = activeFamily_ == PreviewMode::Trail && cfg_.arc;
+    input_.pointerTilt = false;
     input_.trail = input_.glow = input_.clickBounce = input_.focus = input_.dragInertia = input_.scroll = false;
     switch (activeFamily_) {
         case PreviewMode::Trail: input_.trail = true; break;

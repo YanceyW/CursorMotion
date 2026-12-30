@@ -99,9 +99,13 @@ LRESULT CALLBACK Overlay::WndProcStatic(HWND h, UINT m, WPARAM w, LPARAM l) {
 bool Overlay::InitGfx(bool warp) {
     renderer_.AttachTarget(nullptr);
     if (dc_) dc_->SetTarget(nullptr);
-    target_.Reset();
-    swap_.Reset();
-    dcompVisual_.Reset();
+    for (auto& layer : layers_) {
+        layer.target.Reset();
+        layer.swap.Reset();
+        layer.visual.Reset();
+        layer.w = layer.h = 0;
+    }
+    activeLayer_ = 0;
     dcompTarget_.Reset();
     dcomp_.Reset();
     dc_.Reset();
@@ -151,17 +155,23 @@ bool Overlay::InitGfx(bool warp) {
 
     if (FAILED(DCompositionCreateDevice(dxgiDev_.Get(), kIID_IDCompositionDevice, (void**)dcomp_.Put()))) return false;
     if (FAILED(dcomp_->CreateTargetForHwnd(hwnd_, TRUE, dcompTarget_.Put()))) return false;
-    if (FAILED(dcomp_->CreateVisual(dcompVisual_.Put()))) return false;
-    if (FAILED(dcompTarget_->SetRoot(dcompVisual_.Get()))) return false;
+    for (auto& layer : layers_) {
+        if (FAILED(dcomp_->CreateVisual(layer.visual.Put()))) return false;
+    }
+    if (FAILED(dcompTarget_->SetRoot(layers_[activeLayer_].visual.Get()))) return false;
     return true;
 }
 
 void Overlay::ShutdownGfx() {
     renderer_.AttachTarget(nullptr);
     if (dc_) dc_->SetTarget(nullptr);
-    target_.Reset();
-    swap_.Reset();
-    dcompVisual_.Reset();
+    for (auto& layer : layers_) {
+        layer.target.Reset();
+        layer.swap.Reset();
+        layer.visual.Reset();
+        layer.w = layer.h = 0;
+    }
+    activeLayer_ = 0;
     dcompTarget_.Reset();
     dcomp_.Reset();
     dc_.Reset();
@@ -178,33 +188,41 @@ bool Overlay::CreateSwapSurfaces(int w, int h, float scale) {
     if (w < 8) w = 8;
     if (h < 8) h = 8;
     if (dc_) dc_->SetTarget(nullptr);
-    target_.Reset();
-    if (!swap_) {
-        DXGI_SWAP_CHAIN_DESC1 scd{};
-        scd.Width = (UINT)w;
-        scd.Height = (UINT)h;
-        scd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        scd.SampleDesc.Count = 1;
-        scd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        scd.BufferCount = 2;
-        scd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-        scd.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
-        if (FAILED(dxgiFac_->CreateSwapChainForComposition(d3d_.Get(), &scd, nullptr, swap_.Put()))) return false;
-        if (FAILED(dcompVisual_->SetContent(swap_.Get()))) return false;
-        if (FAILED(dcomp_->Commit())) return false;
-    } else {
-        if (FAILED(swap_->ResizeBuffers(2, (UINT)w, (UINT)h, DXGI_FORMAT_B8G8R8A8_UNORM, 0))) return false;
+    renderer_.AttachTarget(nullptr);
+    for (auto& layer : layers_) layer.target.Reset();
+    for (auto& layer : layers_) {
+        if (!layer.swap) {
+            DXGI_SWAP_CHAIN_DESC1 scd{};
+            scd.Width = (UINT)w;
+            scd.Height = (UINT)h;
+            scd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+            scd.SampleDesc.Count = 1;
+            scd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+            scd.BufferCount = 2;
+            scd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+            scd.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+            if (FAILED(dxgiFac_->CreateSwapChainForComposition(d3d_.Get(), &scd, nullptr, layer.swap.Put()))) return false;
+            if (FAILED(layer.visual->SetContent(layer.swap.Get()))) return false;
+            layer.w = w;
+            layer.h = h;
+        } else if (layer.w != w || layer.h != h) {
+            if (FAILED(layer.swap->ResizeBuffers(2, (UINT)w, (UINT)h, DXGI_FORMAT_B8G8R8A8_UNORM, 0))) return false;
+            layer.w = w;
+            layer.h = h;
+        }
+        ComPtr<IDXGISurface> surf;
+        if (FAILED(layer.swap->GetBuffer(0, IID_IDXGISurface, (void**)surf.Put()))) return false;
+        D2D1_BITMAP_PROPERTIES1 bp{};
+        bp.pixelFormat.format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        bp.pixelFormat.alphaMode = D2D1_ALPHA_MODE_PREMULTIPLIED;
+        bp.dpiX = 96.0f * scale;
+        bp.dpiY = 96.0f * scale;
+        bp.bitmapOptions = D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW;
+        if (FAILED(dc_->CreateBitmapFromDxgiSurface(surf.Get(), &bp, layer.target.Put()))) return false;
     }
-    ComPtr<IDXGISurface> surf;
-    if (FAILED(swap_->GetBuffer(0, IID_IDXGISurface, (void**)surf.Put()))) return false;
-    D2D1_BITMAP_PROPERTIES1 bp{};
-    bp.pixelFormat.format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    bp.pixelFormat.alphaMode = D2D1_ALPHA_MODE_PREMULTIPLIED;
-    bp.dpiX = 96.0f * scale;
-    bp.dpiY = 96.0f * scale;
-    bp.bitmapOptions = D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW;
-    if (FAILED(dc_->CreateBitmapFromDxgiSurface(surf.Get(), &bp, target_.Put()))) return false;
-    dc_->SetTarget(target_.Get());
+    if (FAILED(dcompTarget_->SetRoot(layers_[activeLayer_].visual.Get()))) return false;
+    if (FAILED(dcomp_->Commit())) return false;
+    dc_->SetTarget(layers_[activeLayer_].target.Get());
     if (!renderer_.AttachTarget(dc_.Get())) return false;
     curSwapW_ = w;
     curSwapH_ = h;
@@ -294,11 +312,10 @@ void Overlay::Run() {
 
     bool visible = false;
     bool lastEnabled = false;
-    float lastOffX = 1e9f;
-    float lastOffY = 1e9f;
     float surfOriginX = 0, surfOriginY = 0, surfOriginScale = 0;
     bool surfCentered = false;
     bool drewOnce = false;
+    int boundLayer = -1;
     CursorKind drawnKind = CursorKind::None;
     int drawnTheme = -1;
     uint64_t drawnCfgVer = 0;
@@ -418,7 +435,8 @@ void Overlay::Run() {
                 if (rok) rok = CreateSwapSurfaces((int)lroundf(kSurfaceW * qs), (int)lroundf(kSurfaceH * qs), qs);
                 gfxOk_.store(rok);
                 surfCentered = false;
-                lastOffX = lastOffY = 1e9f;
+                drewOnce = false;
+                boundLayer = -1;
             }
             schedule(0.25);
             continue;
@@ -459,9 +477,8 @@ void Overlay::Run() {
         }
         if (!lastEnabled) {
             engine.Reset((float)pt.x, (float)pt.y);
-            lastOffX = 1e9f;
-            lastOffY = 1e9f;
             surfCentered = false;
+            drewOnce = false;
         }
         lastEnabled = true;
 
@@ -472,8 +489,7 @@ void Overlay::Run() {
             vwOrigin = GetSystemMetrics(SM_CXVIRTUALSCREEN);
             vhOrigin = GetSystemMetrics(SM_CYVIRTUALSCREEN);
             SetWindowPos(hwnd_, HWND_TOPMOST, vxOrigin, vyOrigin, vwOrigin, vhOrigin, SWP_NOACTIVATE);
-            lastOffX = 1e9f;
-            lastOffY = 1e9f;
+            surfCentered = false;
             drewOnce = false;
         }
         HMONITOR hm = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
@@ -553,6 +569,7 @@ void Overlay::Run() {
 
         EngineInput in;
         in.arc = cfg.arc;
+        in.pointerTilt = cfg.pointerTilt;
         in.clickBounce = cfg.clickBounce;
         in.dragInertia = cfg.dragInertia;
         in.trail = cfg.trail;
@@ -577,7 +594,7 @@ void Overlay::Run() {
         const bool effectsSuppressed = externalCursor || nativeCursor_.load();
         if (effectsSuppressed) {
             if (!effectsSuppressedPrev) engine.ClearTransient(false);
-            in.arc = in.clickBounce = in.dragInertia = in.trail = in.glow = in.scroll = false;
+            in.arc = in.pointerTilt = in.clickBounce = in.dragInertia = in.trail = in.glow = in.scroll = false;
             in.focus = false;
             in.dimOnText = in.dimOnHand = false;
         }
@@ -618,53 +635,7 @@ void Overlay::Run() {
             }
             surfCentered = false;
             drewOnce = false;
-        }
-
-        const float rpx = engine.RenderPos().x;
-        const float rpy = engine.RenderPos().y;
-        if (!surfCentered || fabsf(scale - surfOriginScale) > 0.001f) {
-            surfOriginX = (float)lroundf(rpx - winW * 0.5f);
-            surfOriginY = (float)lroundf(rpy - winH * 0.5f);
-            surfOriginScale = scale;
-            surfCentered = true;
-            lastOffX = 1e9f;
-            lastOffY = 1e9f;
-        } else {
-            float l = surfOriginX + kMarginL * scale;
-            float r = surfOriginX + winW - kMarginR * scale;
-            float t = surfOriginY + kMarginT * scale;
-            float b = surfOriginY + winH - kMarginB * scale;
-            if (rpx < l || rpx > r || rpy < t || rpy > b) {
-                surfOriginX = (float)lroundf(rpx - winW * 0.5f);
-                surfOriginY = (float)lroundf(rpy - winH * 0.5f);
-                lastOffX = 1e9f;
-                lastOffY = 1e9f;
-            }
-        }
-
-        if (!visible) {
-            ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
-            visible = true;
-            zCheckDirty = true;
-            drewOnce = false;
-        }
-        int64_t zNow = QpcNowUs();
-        if (zCheckDirty || zNow - lastZCheckUs > 60000) {
-            lastZCheckUs = zNow;
-            zCheckDirty = false;
-            ensureTopmostAt(pt);
-        }
-        // The overlay HWND stays fixed over the whole virtual screen; DComposition moves the visual.
-        // Empirically (PMv2-aware full-screen window): DComp offsets and swapchain content map
-        // 1:1 to physical pixels, so no DPI conversion is needed here.
-        float offX = surfOriginX - (float)vxOrigin;
-        float offY = surfOriginY - (float)vyOrigin;
-        if (fabsf(offX - lastOffX) > 0.01f || fabsf(offY - lastOffY) > 0.01f) {
-            dcompVisual_->SetOffsetX(offX);
-            dcompVisual_->SetOffsetY(offY);
-            lastOffX = offX;
-            lastOffY = offY;
-            dcomp_->Commit();
+            boundLayer = -1;
         }
 
         bool busy = engine.Busy();
@@ -674,11 +645,48 @@ void Overlay::Run() {
         // When everything is static (no finite animation, no continuous style, same kind/theme/position),
         // skip the D2D pass + Present; in native-cursor mode only redraw on state transitions (one clear).
         const bool appearAnim = appearT < 0.999f || fabsf(drawnAppear - appearT) > 0.001f;
-        bool needDraw = !drewOnce || kind != drawnKind || cfg.theme != drawnTheme || lastCfgVer != drawnCfgVer ||
-                        nativeMode != drawnNativeMode || appearAnim ||
-                        (!nativeMode && (busy || continuous || spinning || fabsf((float)pt.x - drawnPx) > 0.01f ||
-                                         fabsf((float)pt.y - drawnPy) > 0.01f));
+        const bool needDraw = !drewOnce || !visible || kind != drawnKind || cfg.theme != drawnTheme ||
+                              lastCfgVer != drawnCfgVer || nativeMode != drawnNativeMode || appearAnim ||
+                              (!nativeMode && (busy || continuous || spinning || fabsf((float)pt.x - drawnPx) > 0.01f ||
+                                               fabsf((float)pt.y - drawnPy) > 0.01f));
         if (needDraw) {
+            const float rpx = engine.RenderPos().x;
+            const float rpy = engine.RenderPos().y;
+            bool recenter = !surfCentered || fabsf(scale - surfOriginScale) > 0.001f;
+            if (!recenter) {
+                float l = surfOriginX + kMarginL * scale;
+                float r = surfOriginX + winW - kMarginR * scale;
+                float t = surfOriginY + kMarginT * scale;
+                float b = surfOriginY + winH - kMarginB * scale;
+                if (rpx < l || rpx > r || rpy < t || rpy > b) recenter = true;
+            }
+            if (recenter) {
+                surfOriginX = (float)lroundf(rpx - winW * 0.5f);
+                surfOriginY = (float)lroundf(rpy - winH * 0.5f);
+                surfOriginScale = scale;
+                surfCentered = true;
+            }
+
+            // The overlay HWND stays fixed over the whole virtual screen; DComposition moves the
+            // visual. Empirically (PMv2-aware full-screen window): DComp offsets and swapchain
+            // content map 1:1 to physical pixels, so no DPI conversion is needed here.
+            const int drawLayerIdx = recenter ? (1 - activeLayer_) : activeLayer_;
+            RenderLayer& layer = layers_[drawLayerIdx];
+            if (recenter) {
+                // Stage the offset on the inactive layer; it is not root yet, so the old
+                // visible layer stays untouched until the new frame is ready to be shown.
+                layer.visual->SetOffsetX(surfOriginX - (float)vxOrigin);
+                layer.visual->SetOffsetY(surfOriginY - (float)vyOrigin);
+            }
+            if (boundLayer != drawLayerIdx) {
+                dc_->SetTarget(layer.target.Get());
+                if (!renderer_.AttachTarget(dc_.Get())) {
+                    recreate();
+                    schedule(0.05);
+                    continue;
+                }
+                boundLayer = drawLayerIdx;
+            }
             dc_->SetDpi(96.0f * scale, 96.0f * scale);
             dc_->BeginDraw();
             dc_->Clear(D2D1_COLOR_F{0, 0, 0, 0});
@@ -703,13 +711,23 @@ void Overlay::Run() {
                 schedule(0.05);
                 continue;
             }
-            if (swap_) {
-                hr = swap_->Present(0, 0);
-                if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
-                    recreate();
-                    schedule(0.1);
-                    continue;
-                }
+            hr = layer.swap->Present(0, 0);
+            if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+                recreate();
+                schedule(0.1);
+                continue;
+            }
+            if (recenter) {
+                // Atomically swap the prepared layer in: offset, content and root change in one
+                // DirectComposition commit, so no stale frame can ever be shown at the new offset.
+                dcompTarget_->SetRoot(layer.visual.Get());
+                dcomp_->Commit();
+                activeLayer_ = drawLayerIdx;
+            }
+            if (!visible) {
+                ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+                visible = true;
+                zCheckDirty = true;
             }
             drewOnce = true;
             drawnKind = kind;
@@ -719,6 +737,14 @@ void Overlay::Run() {
             drawnPy = (float)pt.y;
             drawnNativeMode = nativeMode;
             drawnAppear = appearT;
+        }
+        if (visible) {
+            int64_t zNow = QpcNowUs();
+            if (zCheckDirty || zNow - lastZCheckUs > 60000) {
+                lastZCheckUs = zNow;
+                zCheckDirty = false;
+                ensureTopmostAt(pt);
+            }
         }
 
         int activeFps = cfg.fps > 0 ? cfg.fps : mc.refreshHz;

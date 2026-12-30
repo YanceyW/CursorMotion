@@ -72,6 +72,8 @@ void HandleMenuCommand(UINT cmd) {
         c.enabled = !c.enabled;
     else if (cmd == kMenuArc)
         c.arc = !c.arc;
+    else if (cmd == kMenuPointerTilt)
+        c.pointerTilt = !c.pointerTilt;
     else if (cmd == kMenuClick)
         c.clickBounce = !c.clickBounce;
     else if (cmd == kMenuDrag)

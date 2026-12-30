@@ -3,6 +3,16 @@
 #include <algorithm>
 #include <cmath>
 
+namespace {
+constexpr float kTiltSpring = 80.0f;
+constexpr float kTiltDamping = 12.88f;            // 2 * 0.72 * sqrt(80)
+constexpr float kTiltInput = 0.056f;
+constexpr float kTiltTeleportDip = 320.0f;        // ignore single-frame cursor warps, not an angle cap
+// Unit direction from the arrow tip to the arrow.svg silhouette centroid (6.80, 10.14 DIP).
+constexpr float kTiltLeverX = 0.557f;
+constexpr float kTiltLeverY = 0.830f;
+}  // namespace
+
 float CursorEngine::Rand01() {
     rng_ ^= rng_ << 13;
     rng_ ^= rng_ >> 17;
@@ -22,6 +32,8 @@ void CursorEngine::Reset(float x, float y) {
     dragStretch_ = 0;
     dragStretchVel_ = 0;
     stretchAngle_ = 0;
+    tiltRaw_ = 0;
+    tiltVel_ = 0;
     speed_ = 0;
     snapBoost_ = 0;
     animTime_ = 0;
@@ -79,6 +91,10 @@ void CursorEngine::Reset(float x, float y) {
 
 void CursorEngine::SetTarget(float x, float y) {
     target_ = {x, y};
+}
+
+float CursorEngine::TiltAngle() const {
+    return tiltRaw_;
 }
 
 void CursorEngine::PushEvent(const MouseEvent& ev) {
@@ -144,6 +160,8 @@ void CursorEngine::ClearTransient(bool keepFocus) {
         focusCooldown_ = 0.0f;
         ResetShake();
     }
+    tiltRaw_ = 0.0f;
+    tiltVel_ = 0.0f;
     scrollActive_ = false;
 }
 
@@ -592,6 +610,33 @@ void CursorEngine::Update(float dtRaw, const ScreenCtx& sc, const EngineInput& i
 
     const bool down = leftDown_ || rightDown_ || middleDown_ || x1Down_ || x2Down_;
 
+    const float rawDx = target_.x - prevTarget_.x;
+    const float rawDy = target_.y - prevTarget_.y;
+    const float rawDist = sqrtf(rawDx * rawDx + rawDy * rawDy);
+    const Vec2f moveDir = rawDist > 0.001f ? Vec2f{rawDx / rawDist, rawDy / rawDist} : Vec2f{0, 0};
+    const float intensityDensity = in.intensity == EffectIntensity::Gentle ? 0.82f
+                                   : (in.intensity == EffectIntensity::Bold ? 1.20f : 1.0f);
+    const float intensitySize = in.intensity == EffectIntensity::Gentle ? 0.90f
+                                : (in.intensity == EffectIntensity::Bold ? 1.12f : 1.0f);
+
+    // Pointer tilt: movement pulls the tip while the arrow body lags behind. The equivalent
+    // inertial force on the centroid opposes the displacement, so the tail swings behind the tip
+    // (opposite to travel) and the arrow turns toward the direction of movement.
+    const bool tiltKindOk = (in.kind == CursorKind::Arrow);
+    if (!tiltKindOk) {
+        tiltRaw_ = 0.0f;
+        tiltVel_ = 0.0f;
+    } else {
+        if (in.pointerTilt) {
+            const float dxDip = rawDx / scale;
+            const float dyDip = rawDy / scale;
+            if (dxDip * dxDip + dyDip * dyDip <= kTiltTeleportDip * kTiltTeleportDip) {
+                const float torque = kTiltLeverY * dxDip - kTiltLeverX * dyDip;
+                tiltVel_ += kTiltInput * intensityDensity * torque;
+            }
+        }
+    }
+
     // The visible pointer itself is drawn exactly at target_ (zero lag / zero offset).
     // The spring below only drives the delayed follower used for the arc trail and drag ghosts.
     const bool needFollow = in.arc || (in.dragInertia && leftDown_);
@@ -643,6 +688,15 @@ void CursorEngine::Update(float dtRaw, const ScreenCtx& sc, const EngineInput& i
             dragStretchVel_ += dacc * h;
             dragStretch_ += dragStretchVel_ * h;
         }
+        if (tiltKindOk) {
+            const float tacc = -kTiltSpring * tiltRaw_ - kTiltDamping * tiltVel_;
+            tiltVel_ += tacc * h;
+            tiltRaw_ += tiltVel_ * h;
+        }
+    }
+    if (tiltKindOk && fabsf(tiltRaw_) < 0.0003f && fabsf(tiltVel_) < 0.003f) {
+        tiltRaw_ = 0.0f;
+        tiltVel_ = 0.0f;
     }
     snapBoost_ -= dtAnim;
     if (!needFollow) {
@@ -704,15 +758,7 @@ void CursorEngine::Update(float dtRaw, const ScreenCtx& sc, const EngineInput& i
                                  [](const Ghost& g) { return g.age >= g.life; }),
                   ghosts_.end());
 
-    const float rawDx = target_.x - prevTarget_.x;
-    const float rawDy = target_.y - prevTarget_.y;
-    const float rawDist = sqrtf(rawDx * rawDx + rawDy * rawDy);
     const bool rawMoving = rawDist > 30.0f * scale * dtAnim;
-    const Vec2f moveDir = rawDist > 0.001f ? Vec2f{rawDx / rawDist, rawDy / rawDist} : Vec2f{0, 0};
-    const float intensityDensity = in.intensity == EffectIntensity::Gentle ? 0.82f
-                                   : (in.intensity == EffectIntensity::Bold ? 1.20f : 1.0f);
-    const float intensitySize = in.intensity == EffectIntensity::Gentle ? 0.90f
-                                : (in.intensity == EffectIntensity::Bold ? 1.12f : 1.0f);
 
     const float echoX = pos_.x + bow_.x;
     const float echoY = pos_.y + bow_.y;
@@ -743,6 +789,7 @@ void CursorEngine::Update(float dtRaw, const ScreenCtx& sc, const EngineInput& i
         Ghost g;
         g.pos = {echoX, echoY};
         g.press = pressScale_;
+        g.rotation = TiltAngle();
         g.age = 0;
         g.life = 0.24f;
         g.alpha = 0.28f;
@@ -892,6 +939,7 @@ void CursorEngine::Update(float dtRaw, const ScreenCtx& sc, const EngineInput& i
                     Ghost g;
                     g.pos = pos;
                     g.press = 1.0f;
+                    g.rotation = TiltAngle();
                     g.age = 0;
                     g.life = 0.30f;
                     g.alpha = 0.22f * intensitySize;
@@ -1096,6 +1144,7 @@ bool CursorEngine::Busy() const {
     if (fabsf(target_.x - pos_.x) > 0.5f || fabsf(target_.y - pos_.y) > 0.5f) return true;
     if (fabsf(pressScale_ - 1.0f) > 0.004f || fabsf(pressVel_) > 0.02f) return true;
     if (dragStretch_ > 0.01f || fabsf(dragStretchVel_) > 0.01f) return true;
+    if (fabsf(tiltRaw_) > 0.00001f || fabsf(tiltVel_) > 0.00001f) return true;
     if (!ripples_.empty() || !sparks_.empty() || !particles_.empty() || !ghosts_.empty() || !trail_.empty() ||
         !arcTrail_.empty() || !dragTrail_.empty())
         return true;

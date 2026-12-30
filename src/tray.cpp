@@ -81,6 +81,7 @@ HMENU TrayBuildMenu(const Config& c) {
 
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING | (c.arc ? MF_CHECKED : 0), kMenuArc, L"微弧拖尾");
+    AppendMenuW(m, MF_STRING | (c.pointerTilt ? MF_CHECKED : 0), kMenuPointerTilt, L"指针摆头");
 
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     HMENU themeMenu = CreatePopupMenu();

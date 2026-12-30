@@ -251,6 +251,7 @@ void BuildStyleScenario(CursorEngine& e, EngineInput& in, int family, int style,
     in = EngineInput{};
     in.theme = theme;
     in.arc = arc;
+    in.pointerTilt = false;
     in.clickBounce = false;
     in.dragInertia = false;
     in.trail = false;
@@ -360,6 +361,53 @@ void BuildStyleScenario(CursorEngine& e, EngineInput& in, int family, int style,
             Step(14);
             break;
         }
+    }
+}
+
+void BuildTiltScenario(CursorEngine& e, EngineInput& in, int mode, float scale, int theme, int cwDip, int chDip) {
+    in = EngineInput{};
+    in.theme = theme;
+    in.arc = false;
+    in.clickBounce = false;
+    in.dragInertia = false;
+    in.trail = false;
+    in.glow = false;
+    in.scroll = false;
+    in.focus = false;
+    in.pointerTilt = true;
+    in.intensity = EffectIntensity::Bold;
+    in.kind = CursorKind::Arrow;
+
+    const float W = (float)cwDip * scale;
+    const float H = (float)chDip * scale;
+    ScreenCtx sc;
+    sc.monL = 0;
+    sc.monT = 0;
+    sc.monR = W;
+    sc.monB = H;
+    sc.workL = 0;
+    sc.workT = 0;
+    sc.workR = W;
+    sc.workB = H;
+    sc.scale = scale;
+    const float dt = 1.0f / 60.0f;
+    const float cy = H * 0.52f;
+
+    if (mode == 0) {
+        e.Reset(W * 0.55f, cy);
+        for (int i = 0; i < 40; ++i) e.Update(dt, sc, in);
+        return;
+    }
+    const bool leftward = mode == 3;
+    float x = leftward ? W * 0.84f : W * 0.16f;
+    e.Reset(x, cy);
+    for (int i = 0; i < 30; ++i) {
+        x += (leftward ? -15.0f : 15.0f) * scale;
+        e.SetTarget(x, cy);
+        e.Update(dt, sc, in);
+    }
+    if (mode == 2) {
+        for (int i = 0; i < 24; ++i) e.Update(dt, sc, in);
     }
 }
 
@@ -569,6 +617,7 @@ int RunRenderPreview(const std::wstring& outPngPath, bool) {
         psc.scale = 1.0f;
         EngineInput pin;
         pin.arc = false;
+        pin.pointerTilt = false;
         pin.clickBounce = false;
         pin.dragInertia = false;
         pin.trail = false;
@@ -713,6 +762,30 @@ int RunRenderPreview(const std::wstring& outPngPath, bool) {
         if (ok) ok = SaveWicPng(wic.Get(), big.Get(), base + L"_arc_compat.png");
     }
 
+    // Sheet 1h: pointer tilt states (neutral, rightward lean/recovery, leftward lean) on themes 0 and 4.
+    if (ok) {
+        const int cw = 600, ch = 180;
+        const int themes[2] = {0, 4};
+        ComPtr<IWICBitmap> big;
+        if (FAILED(wic->CreateBitmap((UINT)(cw * 4), (UINT)(ch * 2), GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad,
+                                     big.Put())))
+            return 1;
+        for (int row = 0; row < 2 && ok; ++row) {
+            for (int mode = 0; mode < 4 && ok; ++mode) {
+                CursorEngine eng;
+                EngineInput in;
+                BuildTiltScenario(eng, in, mode, 1.0f, themes[row], cw, ch);
+                WicCanvas cell;
+                if (!RenderPreparedCell(wic.Get(), d2f.Get(), r, cw, ch, 1.0f, CursorKind::Arrow, eng, in, 2.2f, cell)) {
+                    ok = false;
+                    break;
+                }
+                if (!ComposeInto(big.Get(), cell.bmp.Get(), mode * cw, row * ch)) ok = false;
+            }
+        }
+        if (ok) ok = SaveWicPng(wic.Get(), big.Get(), base + L"_tilt_states.png");
+    }
+
     // Sheet 2: all 16 cursor glyphs per theme (8 columns x 2 rows), one file per theme.
     if (ok) {
         const int cw = 300, ch = 220;
@@ -774,6 +847,7 @@ int RunRenderPreview(const std::wstring& outPngPath, bool) {
     rep += "sheets: main (5 themes x [move,drag,click,scroll-flip,focus]), scroll (5 themes x [down3,up1,right3,left2]), "
            "styles_{trail,glow,click,focus,drag,scroll} (all styles x 5 themes, light/dark), "
            "stars_closeup (star effects at 2x), arc_compat (micro-arc + Flow/Ribbon/Stardust/Afterimage), "
+           "tilt_states (neutral, rightward lean/rebound, leftward lean on themes 0/4), "
            "focus_frames (entry 0/25/50/100% + exit), "
            "palette_custom (custom primary/secondary on themes 0/4), kinds_0..4 (16 glyphs per theme), scales 1.0/1.5/2.0\r\n";
     WriteReport(L"", rep);
@@ -802,6 +876,7 @@ int RunBenchmark(const std::wstring& outPath) {
     CursorEngine eng;
     EngineInput in;
     BuildScenario(eng, in, 0, 1.0f, 0);
+    in.pointerTilt = false;
     DrawCtx dc;
     dc.scale = 1.0f;
     dc.kind = CursorKind::Arrow;
@@ -835,6 +910,7 @@ int RunBenchmark(const std::wstring& outPath) {
     EngineInput heavy;
     heavy.theme = 0;
     heavy.arc = false;
+    heavy.pointerTilt = false;
     heavy.dragInertia = false;
     heavy.scroll = false;
     heavy.focus = false;

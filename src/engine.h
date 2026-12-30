@@ -16,6 +16,7 @@ struct ScreenCtx {
 
 struct EngineInput {
     bool arc = true;
+    bool pointerTilt = true;
     bool clickBounce = true;
     bool dragInertia = true;
     bool trail = true;
@@ -91,6 +92,7 @@ struct FxParticle {
 struct Ghost {
     Vec2f pos;
     float press = 1;
+    float rotation = 0;
     float age = 0;
     float life = 0.24f;
     float alpha = 0.28f;
@@ -140,6 +142,7 @@ public:
     float PressScale() const { return pressScale_; }
     float DragStretch() const { return dragStretch_; }
     float StretchAngle() const { return stretchAngle_; }
+    float TiltAngle() const;
     float Speed() const { return speed_; }
     float GlowPulse() const { return glowPulse_; }
     float GlowLevel() const { return glowLevel_; }
@@ -193,6 +196,7 @@ private:
     float pressScale_ = 1, pressVel_ = 0;
     float dragStretch_ = 0, dragStretchVel_ = 0;
     float stretchAngle_ = 0;
+    float tiltRaw_ = 0, tiltVel_ = 0;
     float speed_ = 0;
     float snapBoost_ = 0;
     float animTime_ = 0;

@@ -6,6 +6,7 @@ constexpr UINT kMenuEnable = 2001;
 constexpr UINT kMenuArc = 2010;
 constexpr UINT kMenuClick = 2011;
 constexpr UINT kMenuDrag = 2012;
+constexpr UINT kMenuPointerTilt = 2013;
 constexpr UINT kMenuTrail = 2014;
 constexpr UINT kMenuGlow = 2015;
 constexpr UINT kMenuScroll = 2016;

@@ -37,7 +37,7 @@
 
 ## 3. 发布新版本（推荐流程：CI 自动签名发布）
 
-正式发布从 **v1.0.0** 开始，正式发布包必须经过 **SignPath Foundation 开源代码签名**：`.github/workflows/release.yml` 会在 GitHub-hosted Windows runner 上先构建并签名主程序，再用 `build.ps1 -SkipMain` 把已签名主程序嵌入安装器并签名安装器，最后校验 PE 元数据/签名/内嵌载荷哈希、打包并更新 GitHub Release 与 `mirror` 分支。首次接入请先按 [SIGNPATH.md](SIGNPATH.md) 完成 SignPath 申请（实际为 HubSpot 表单，包含必填 Reputation、Code signing policy 与隐私政策要求）、项目/策略/artifact configuration 配置与仓库密钥设置（`SIGNPATH_API_TOKEN`、`SIGNPATH_ORGANIZATION_ID`）。未配置签名凭据时 Release 工作流会直接失败，避免发出未签名安装包；当前首批 v1.0.0 为先行发布的未签名构建，SignPath 审核通过后通过替换同一版本发布更新为签名资产。
+正式发布从 **v1.0.0** 开始，正式发布包必须经过 **SignPath Foundation 开源代码签名**：`.github/workflows/release.yml` 会在 GitHub-hosted Windows runner 上先构建并签名主程序，再用 `build.ps1 -SkipMain` 把已签名主程序嵌入安装器并签名安装器，最后校验 PE 元数据/签名/内嵌载荷哈希、打包并更新 GitHub Release 与 `mirror` 分支。首次接入请先按 [SIGNPATH.md](SIGNPATH.md) 完成 SignPath 申请（实际为 HubSpot 表单，包含必填 Reputation、Code signing policy 与隐私政策要求）、项目/策略/artifact configuration 配置与仓库密钥设置（`SIGNPATH_API_TOKEN`、`SIGNPATH_ORGANIZATION_ID`）。未配置签名凭据时 Release 工作流会直接失败，避免发出未签名安装包；当前 v1.0.1 仍为先行发布的未签名构建，SignPath 审核通过后将使用签名包发布后续版本。
 
 仓库已配置 `.github/workflows/release.yml`，发版只需要「改版本号 → 本地验证 → 提交并推 tag」，其余由 CI 完成：
 

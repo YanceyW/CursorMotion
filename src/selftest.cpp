@@ -654,7 +654,7 @@ int RunSelfTest(const std::wstring& outPath) {
     }
     {
         Config c;
-        sw.Check(c.enabled && !c.arc && c.clickBounce && c.dragInertia && c.trail && c.glow && c.scroll && c.focus &&
+        sw.Check(c.enabled && !c.arc && c.pointerTilt && c.clickBounce && c.dragInertia && c.trail && c.glow && c.scroll && c.focus &&
                      c.dimOnText && c.dimOnHand &&
                      c.theme == 0 && c.fps == 0 && c.trailStyle == (int)TrailStyle::Flow &&
                      c.glowStyle == (int)GlowStyle::Orbit && c.clickStyle == (int)ClickStyle::Firework &&
@@ -774,6 +774,216 @@ int RunSelfTest(const std::wstring& outPath) {
                      SettingsUi::SliderIndexFromX(0.0f, 100.0f, 180.0f, 5) == 4 &&
                      SettingsUi::SliderIndexFromX(0.0f, 100.0f, 75.0f, 5) == 3,
                  "discrete slider snaps and clamps to option stops");
+    }
+    {
+        EngineInput ti;
+        ti.pointerTilt = true;
+        ti.arc = ti.clickBounce = ti.dragInertia = ti.trail = ti.glow = ti.scroll = ti.focus = false;
+        ti.intensity = EffectIntensity::Bold;
+
+        CursorEngine e;
+        e.Reset(100, 200);
+        float x = 100;
+        x += 20;
+        e.SetTarget(x, 200);
+        e.Update(dt60, sc, ti);
+        const float firstAngle = e.TiltAngle();
+        for (int i = 0; i < 24; ++i) {
+            x += 20;
+            e.SetTarget(x, 200);
+            e.Update(dt60, sc, ti);
+        }
+        const float heldAngle = e.TiltAngle();
+        sw.Check(firstAngle > 0.0005f && heldAngle > 0.18f && fabsf(heldAngle) > fabsf(firstAngle) * 3.0f,
+                 "pointer tilt accumulates while moving right (positive = leans right)");
+        bool crossed = false;
+        float minRebound = 0.0f;
+        for (int i = 0; i < 180; ++i) {
+            e.Update(dt60, sc, ti);
+            const float a = e.TiltAngle();
+            if (a <= 0.0f) crossed = true;
+            minRebound = fminf(minRebound, a);
+        }
+        sw.Check(crossed && minRebound < -0.001f, "pointer tilt rebounds slightly past neutral after stopping");
+        sw.Check(fabsf(e.TiltAngle()) < 0.0005f && !e.Busy(), "pointer tilt settles to zero and releases busy state");
+
+        auto angleAfter = [&](float dx, float dy) {
+            CursorEngine k;
+            k.Reset(300, 300);
+            float px = 300, py = 300;
+            for (int i = 0; i < 12; ++i) {
+                px += dx;
+                py += dy;
+                k.SetTarget(px, py);
+                k.Update(dt60, sc, ti);
+            }
+            return k.TiltAngle();
+        };
+        const float right = angleAfter(16, 0), left = angleAfter(-16, 0);
+        const float up = angleAfter(0, -16), down = angleAfter(0, 16);
+        const float upRight = angleAfter(12, -12), downRight = angleAfter(12, 12);
+        sw.Check(right > 0.02f && left < -0.02f && up > 0.01f && down < -0.01f,
+                 "pointer tilt follows inertial lag in all four cardinal directions (left move leans left)");
+        sw.Check(upRight > 0.0f && downRight > 0.0f && fabsf(upRight) > fabsf(downRight) * 1.8f,
+                 "diagonal pointer tilt reflects cross-product torque strength");
+
+        {
+            CursorEngine k;
+            k.Reset(100, 200);
+            float px = 100;
+            for (int i = 0; i < 30; ++i) {
+                px += 30;
+                k.SetTarget(px, 200);
+                k.Update(dt60, sc, ti);
+            }
+            sw.Check(k.TiltAngle() > 0.7f, "pointer tilt has no angle cap and grows with sustained speed");
+        }
+
+        auto simAt = [&](float fps) {
+            CursorEngine k;
+            k.Reset(100, 200);
+            const float dt = 1.0f / fps;
+            const int frames = (int)lroundf(fps * 0.5f);
+            for (int i = 1; i <= frames; ++i) {
+                k.SetTarget(100.0f + 450.0f * (float)i / (float)frames, 200.0f);
+                k.Update(dt, sc, ti);
+            }
+            return k.TiltAngle();
+        };
+        const float a60 = simAt(60.0f), a240 = simAt(240.0f);
+        sw.Check(fabsf(a60 - a240) < 0.015f && a60 > 0.1f, "pointer tilt is consistent at 60Hz and 240Hz");
+
+        auto simDpi = [&](float scale) {
+            ScreenCtx ssc = MakeScreen(scale);
+            CursorEngine k;
+            k.Reset(100.0f * scale, 200.0f * scale);
+            float px = 100.0f * scale;
+            for (int i = 0; i < 20; ++i) {
+                px += 20.0f * scale;
+                k.SetTarget(px, 200.0f * scale);
+                k.Update(dt60, ssc, ti);
+            }
+            return k.TiltAngle();
+        };
+        sw.Check(fabsf(simDpi(1.0f) - simDpi(1.5f)) < 0.002f, "pointer tilt is DPI-independent in DIP movement");
+
+        {
+            CursorEngine k;
+            k.Reset(0, 0);
+            k.SetTarget(60000, 60000);
+            k.Update(dt60, sc, ti);
+            const float jump = k.TiltAngle();
+            Step(k, 180, dt60, sc, ti);
+            sw.Check(std::isfinite(jump) && fabsf(jump) < 0.0001f && !k.Busy(),
+                     "single-frame cursor teleports are ignored by pointer tilt");
+        }
+        {
+            CursorEngine k;
+            k.Reset(100, 200);
+            float px = 100;
+            for (int i = 0; i < 16; ++i) {
+                px += 20;
+                k.SetTarget(px, 200);
+                k.Update(dt60, sc, ti);
+            }
+            const float tilted = k.TiltAngle();
+            EngineInput off = ti;
+            off.pointerTilt = false;
+            for (int i = 0; i < 120; ++i) {
+                px += 20;
+                k.SetTarget(px, 200);
+                k.Update(dt60, sc, off);
+            }
+            CursorEngine still;
+            still.Reset(100, 200);
+            for (int i = 0; i < 12; ++i) {
+                still.SetTarget(120.0f + (float)i * 20.0f, 200);
+                still.Update(dt60, sc, off);
+            }
+            sw.Check(tilted > 0.05f && fabsf(k.TiltAngle()) == 0.0f && !k.Busy() && still.TiltAngle() == 0.0f,
+                     "turning pointer tilt off stops force and springs back naturally");
+        }
+        {
+            CursorEngine k;
+            k.Reset(100, 200);
+            float px = 100;
+            for (int i = 0; i < 16; ++i) {
+                px += 20;
+                k.SetTarget(px, 200);
+                k.Update(dt60, sc, ti);
+            }
+            EngineInput hand = ti;
+            hand.kind = CursorKind::Hand;
+            k.Update(dt60, sc, hand);
+            const bool clearOnKind = k.TiltAngle() == 0.0f && !k.Busy();
+            for (int i = 0; i < 16; ++i) {
+                px += 20;
+                k.SetTarget(px, 200);
+                k.Update(dt60, sc, ti);
+            }
+            k.ClearTransient(false);
+            sw.Check(clearOnKind && k.TiltAngle() == 0.0f && !k.Busy(), "non-arrow kind and ClearTransient clear pointer tilt");
+        }
+        auto simIntensity = [&](EffectIntensity intensity) {
+            EngineInput kIn = ti;
+            kIn.intensity = intensity;
+            CursorEngine k;
+            k.Reset(100, 100);
+            float px = 100;
+            for (int i = 0; i < 16; ++i) {
+                px += 18;
+                k.SetTarget(px, 100);
+                k.Update(dt60, sc, kIn);
+            }
+            return fabsf(k.TiltAngle());
+        };
+        const float gA = simIntensity(EffectIntensity::Gentle);
+        const float sA = simIntensity(EffectIntensity::Standard);
+        const float bA = simIntensity(EffectIntensity::Bold);
+        sw.Check(gA < sA && sA < bA, "pointer tilt amplitude follows effect intensity ordering");
+
+        Config pc;
+        PreviewRunner pr;
+        CursorEngine pe;
+        pc.pointerTilt = true;
+        pr.Configure(pc, PreviewMode::All, 300.0f, 220.0f, 1.0f);
+        pr.Restart(pe);
+        const bool allOn = pr.Input().pointerTilt;
+        pc.pointerTilt = false;
+        pr.Configure(pc, PreviewMode::All, 300.0f, 220.0f, 1.0f);
+        pr.Restart(pe);
+        const bool allOff = !pr.Input().pointerTilt;
+        pc.pointerTilt = true;
+        pr.Configure(pc, PreviewMode::Click, 300.0f, 220.0f, 1.0f);
+        pr.Restart(pe);
+        sw.Check(allOn && allOff && !pr.Input().pointerTilt,
+                 "pointer tilt is enabled in All preview and isolated from single-family previews");
+
+        Config onlyTilt;
+        onlyTilt.trail = onlyTilt.glow = onlyTilt.clickBounce = onlyTilt.focus = onlyTilt.dragInertia =
+            onlyTilt.scroll = false;
+        onlyTilt.pointerTilt = true;
+        pr.Configure(onlyTilt, PreviewMode::All, 300.0f, 220.0f, 1.0f);
+        pr.Restart(pe);
+        bool sawTilt = false;
+        for (int i = 0; i < 90; ++i) {
+            pr.Advance(dt60, pe);
+            if (fabsf(pe.TiltAngle()) > 0.01f) sawTilt = true;
+        }
+        sw.Check(!pr.Paused() && sawTilt, "All preview still demos pointer tilt when it is the only enabled effect");
+
+        SettingsUi ui;
+        ui.SetSize(980.0f, 620.0f, 1.0f);
+        ui.SetState(Config{}, true, true);
+        ui.SetPage(SettingsPage::Effects);
+        ui.SetPreviewMode(PreviewMode::Click, true);
+        ui.OnWheel(300.0f, 300.0f, -120);
+        const UiRect tr = ui.SnapshotTiltRowRect();
+        const bool rowVisible = tr.t >= 84.0f && tr.b <= 540.5f;
+        ui.OnMouseDown((tr.l + tr.r) * 0.5f, (tr.t + tr.b) * 0.5f);
+        ui.OnMouseUp((tr.l + tr.r) * 0.5f, (tr.t + tr.b) * 0.5f);
+        sw.Check(rowVisible && !ui.GetConfig().pointerTilt && ui.GetPreviewMode() == PreviewMode::All,
+                 "effects page tilt switch toggles config and switches preview to All");
     }
     {
         sw.Check(updater::FormatByteSize(0) == L"0 B" && updater::FormatByteSize(1536) == L"1.5 KB" &&

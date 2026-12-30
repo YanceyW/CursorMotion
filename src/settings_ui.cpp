@@ -51,6 +51,7 @@ enum : int {
     UID_FX_SWITCH = 220,
     UID_SENS = 230,
     UID_ARC_SWITCH = 240,
+    UID_TILT_SWITCH = 241,
     UID_DIM_TEXT = 250,
     UID_DIM_HAND = 251,
     UID_PAL_MODE = 300,
@@ -267,7 +268,9 @@ void SettingsUi::BuildLayout() {
         }
         layout_.arcRow = {mainX, layout_.sensRow.b + 8.0f, mainX + leftW, layout_.sensRow.b + 8.0f + 36.0f};
         layout_.arcSwitch = {layout_.arcRow.r - 48, layout_.arcRow.t + 6, layout_.arcRow.r - 8, layout_.arcRow.t + 30};
-        const float totalH = layout_.arcRow.b - baseT;
+        layout_.tiltRow = {mainX, layout_.arcRow.b + 8.0f, mainX + leftW, layout_.arcRow.b + 8.0f + 36.0f};
+        layout_.tiltSwitch = {layout_.tiltRow.r - 48, layout_.tiltRow.t + 6, layout_.tiltRow.r - 8, layout_.tiltRow.t + 30};
+        const float totalH = layout_.tiltRow.b - baseT;
         contentMaxScroll_ = fmaxf(0.0f, totalH - layout_.content.H());
     } else if (page_ == SettingsPage::Palette) {
         const float baseT = layout_.content.t - contentScroll_;
@@ -653,6 +656,7 @@ int SettingsUi::HitTest(float x, float y) const {
         }
         if (layout_.sensSlider.Contains(x, y)) return UID_SENS;
         if (layout_.arcRow.Contains(x, y)) return UID_ARC_SWITCH;
+        if (layout_.tiltRow.Contains(x, y)) return UID_TILT_SWITCH;
     } else if (page_ == SettingsPage::Palette) {
         for (int i = 0; i < 2; ++i) {
             if (layout_.palSwatch[i].Contains(x, y)) return UID_PAL_SWATCH + i;
@@ -748,6 +752,12 @@ void SettingsUi::Activate(int id) {
     if (id == UID_SENS || id == UID_INTEN || id == UID_FPS) return;
     if (id == UID_ARC_SWITCH) {
         cfg_.arc = !cfg_.arc;
+        RefreshPreview();
+        return;
+    }
+    if (id == UID_TILT_SWITCH) {
+        cfg_.pointerTilt = !cfg_.pointerTilt;
+        previewMode_ = PreviewMode::All;
         RefreshPreview();
         return;
     }
@@ -860,6 +870,7 @@ void SettingsUi::FocusOrder(std::vector<int>& order) const {
         }
         order.push_back(UID_SENS);
         order.push_back(UID_ARC_SWITCH);
+        order.push_back(UID_TILT_SWITCH);
     } else if (page_ == SettingsPage::Palette) {
         order.push_back(UID_PAL_MODE);
         order.push_back(UID_PAL_MODE + 1);
@@ -1621,6 +1632,13 @@ void SettingsUi::DrawEffectsPage(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* br
                  UiRect{layout_.arcRow.l + 92, layout_.arcRow.t, layout_.arcRow.r - 54, layout_.arcRow.b}, fmtSmall_, kText2,
                  1.0f, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         DrawSwitch(rt, br, layout_.arcSwitch, cfg_.arc, hoverId_ == UID_ARC_SWITCH, focusId_ == UID_ARC_SWITCH);
+        DrawCard(rt, br, layout_.tiltRow, 10.0f, false);
+        DrawText(rt, br, L"指针摆头", UiRect{layout_.tiltRow.l + 12, layout_.tiltRow.t, layout_.tiltRow.l + 90, layout_.tiltRow.b},
+                 fmtBodyBold_, kText, 1.0f, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        DrawText(rt, br, L"移动时箭尾滞后甩动，停下后自然回弹",
+                 UiRect{layout_.tiltRow.l + 92, layout_.tiltRow.t, layout_.tiltRow.r - 54, layout_.tiltRow.b}, fmtSmall_, kText2,
+                 1.0f, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        DrawSwitch(rt, br, layout_.tiltSwitch, cfg_.pointerTilt, hoverId_ == UID_TILT_SWITCH, focusId_ == UID_TILT_SWITCH);
     }
 }
 
@@ -2140,6 +2158,7 @@ int RunRenderSettings(const std::wstring& outPngPath) {
     bool escIgnored = false;
     bool sliderDragOk = false;
     bool dimToggleOk = false;
+    bool tiltToggleOk = false;
     {
         ui.SetState(def, true, true);
         const UiRect sb = ui.SnapshotSaveButtonRect();
@@ -2180,6 +2199,15 @@ int RunRenderSettings(const std::wstring& outPngPath) {
         ui.OnMouseDown((dh.l + dh.r) * 0.5f, (dh.t + dh.b) * 0.5f);
         ui.OnMouseUp((dh.l + dh.r) * 0.5f, (dh.t + dh.b) * 0.5f);
         dimToggleOk = textDims && !ui.GetConfig().dimOnHand;
+        ui.SetState(def, true, true);
+        ui.SetPage(SettingsPage::Effects);
+        ui.SetPreviewMode(PreviewMode::Click, true);
+        ui.OnWheel(300.0f, 300.0f, -120);
+        const UiRect tr = ui.SnapshotTiltRowRect();
+        const bool rowVisible = tr.t >= 84.0f && tr.b <= 540.5f;
+        ui.OnMouseDown((tr.l + tr.r) * 0.5f, (tr.t + tr.b) * 0.5f);
+        ui.OnMouseUp((tr.l + tr.r) * 0.5f, (tr.t + tr.b) * 0.5f);
+        tiltToggleOk = rowVisible && !ui.GetConfig().pointerTilt && ui.GetPreviewMode() == PreviewMode::All;
         ui.ConsumeAction();
     }
 
@@ -2199,6 +2227,8 @@ int RunRenderSettings(const std::wstring& outPngPath) {
     report += sliderDragOk ? " sliders=OK" : " sliders=FAIL";
     if (!dimToggleOk) allOk = false;
     report += dimToggleOk ? " pointer-dim=OK" : " pointer-dim=FAIL";
+    if (!tiltToggleOk) allOk = false;
+    report += tiltToggleOk ? " pointer-tilt=OK" : " pointer-tilt=FAIL";
     report += "\r\n";
     WriteTextStdout(report.c_str());
     return allOk ? 0 : 1;

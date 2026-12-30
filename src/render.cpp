@@ -508,17 +508,19 @@ void Renderer::DrawConfetti(D2D1_POINT_2F c, float radius, float rotation, uint3
     m_rt->SetTransform(kIdentity);
 }
 
-void Renderer::DrawArrowArt(D2D1_POINT_2F p, float press, float dragStretch, float stretchAngle, bool shadow,
-                            float alpha) {
+void Renderer::DrawArrowArt(D2D1_POINT_2F p, float press, float dragStretch, float stretchAngle, float rotation,
+                            bool shadow, float alpha) {
     (void)shadow;  // E style is pure flat 2D: no drop shadow, no hairline edge
     const GlyphGeo& g = m_glyphs[(int)CursorKind::Arrow];
     if (!g.outer || !g.inner) return;
-    D2D1_MATRIX_3X2_F stretch = kIdentity;
+    D2D1_MATRIX_3X2_F local = kIdentity;
     if (dragStretch > 0.01f) {
-        stretch = MatMul(MatRotate(-stretchAngle), MatScale(1.0f + 0.13f * dragStretch, 1.0f - 0.08f * dragStretch));
-        stretch = MatMul(stretch, MatRotate(stretchAngle));
+        local = MatMul(MatRotate(-stretchAngle), MatScale(1.0f + 0.13f * dragStretch, 1.0f - 0.08f * dragStretch));
+        local = MatMul(local, MatRotate(stretchAngle));
     }
-    const D2D1_MATRIX_3X2_F m = MatMul(MatMul(MatScale(press, press), stretch), MatTranslate(p.x, p.y));
+    if (fabsf(rotation) > 0.0001f) local = MatMul(MatRotate(rotation), local);
+    // Local (0,0) is the arrow tip/hotspot, so every transform above keeps the tip fixed at p.
+    const D2D1_MATRIX_3X2_F m = MatMul(MatMul(MatScale(press, press), local), MatTranslate(p.x, p.y));
     m_rt->SetTransform(m);
     m_br->SetColor(Col(m_ptrOuterCol, alpha));
     m_rt->FillGeometry(g.outer.Get(), m_br.Get());
@@ -950,7 +952,7 @@ void Renderer::DrawScene(const CursorEngine& eng, const EngineInput& in, const D
         if (alpha <= 0.002f) continue;
         const D2D1_POINT_2F gp = toDip(g.pos);
         if (g.kind == CursorKind::Arrow)
-            DrawArrowArt(gp, g.press, 0.0f, 0.0f, true, alpha);
+            DrawArrowArt(gp, g.press, 0.0f, 0.0f, g.rotation, true, alpha);
         else
             DrawGlyph(g.kind, gp, g.press, dc.timeSec, alpha);
     }
@@ -1151,7 +1153,7 @@ void Renderer::DrawScene(const CursorEngine& eng, const EngineInput& in, const D
     const float appearScale = 0.94f + 0.06f * Clampf(dc.kindAppear, 0.0f, 1.0f);
     const float pointerScale = Clampf(eng.PressScale(), 0.5f, 1.4f) * appearScale * (1.0f + 0.04f * focusK);
     if (isArrow) {
-        DrawArrowArt(p, pointerScale, Clampf(eng.DragStretch(), 0.0f, 1.0f), eng.StretchAngle(), true);
+        DrawArrowArt(p, pointerScale, Clampf(eng.DragStretch(), 0.0f, 1.0f), eng.StretchAngle(), eng.TiltAngle(), true);
         m_rt->SetTransform(kIdentity);
     } else if (kind != CursorKind::None) {
         DrawGlyph(kind, p, pointerScale, dc.timeSec);
