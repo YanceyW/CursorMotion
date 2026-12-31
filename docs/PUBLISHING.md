@@ -123,7 +123,9 @@ git worktree remove --force $wt
   4. `Start-Process` 运行 `--selftest`、`--render-preview`、`--render-settings`、`--update-info`，断言退出码、更新源仓库与 `has_source=1`；
   5. `package_release.ps1` 计算 `update.json` / `SHA256SUMS.txt` 并打包 `release\`（`mirrors` 自动写入 gh-proxy.com / ghproxy.net 安装包地址与 gh-proxy 加速清单）；`verify_release.ps1 -IncludeRelease` 校验发布目录、mirror 与哈希；
   6. `gh release create`（或替换已有 Release：上传覆盖同名资产并删除过期旧资产）上传全部资产（含 `update.json`）；
-  7. 强制推送 `release\mirror\*`（`update.json` + 安装器）到孤儿 `mirror` 分支供 jsDelivr 清单加速。
+  7. 强制推送 `release\mirror\*`（`update.json` + 安装器）到孤儿 `mirror` 分支供 jsDelivr 清单加速；
+  8. 将 `release\update.json` 同步提交到 `main` 根目录（`[skip ci]`），补齐旧客户端检查的 `@main` / raw 线路；
+  9. 调用 jsDelivr purge 刷新 `@mirror/update.json` 缓存，并校验 Release latest 与 `main` 根 `update.json` 版本；fastly / gcore 等边缘缓存刷新结果以警告记录（不阻塞发布）。
 - 也可在 Actions 页面手动 `workflow_dispatch`，填写 tag（留空则用 `src\common.h` 的 `kAppVersion`；填写的 tag 必须与版本号一致）；替换已有同名 Release 时勾选 `replace_existing`。
 - CI 构建自动写入当前仓库为更新源，生成的 `update.json` 的 `mirrors` 自动带 gh-proxy.com / ghproxy.net 安装包地址。
 
@@ -144,6 +146,9 @@ git worktree remove --force $wt
 7. `https://github.com/<repo>/releases/latest/download/update.json`
 8. `https://cdn.jsdelivr.net/gh/<repo>@mirror/update.json`
 9. `https://raw.githubusercontent.com/<repo>/main/update.json`
+10. `https://fastly.jsdelivr.net/gh/<repo>@main/update.json`
+11. `https://gcore.jsdelivr.net/gh/<repo>@main/update.json`
+12. `https://cdn.jsdelivr.net/gh/<repo>@main/update.json`
 
 拿到清单后，更新窗口展示版本号、安装包大小与 `notes`（支持换行/条目，显示在可滚动区域）；点击「立即更新」后优先按 `mirrors`（gh-proxy.com / ghproxy.net 安装包镜像及 `-Mirrors` 追加地址）下载，再回退官方 `url`，逐个校验 `size` 与 `sha256`。窗口会显示四步状态、进度条、已下载/总量、实时网速与预计剩余时间，并支持取消下载与失败重试。校验通过后点击「开始安装」，以 `--update` 启动安装器；安装器显示安装进度、安装完成与正在重启软件，保留原安装目录、开机自启与增强显示状态，原子替换主程序并自动重启；随后新启动的主程序读取 `%APPDATA%\CursorMotion\update_complete.txt` 显示「更新完成」托盘气泡。旧版安装器的更新器只传 `--update` 时，安装器同样会根据自身所在 `%APPDATA%\CursorMotion\Update` 目录自动识别为更新并显示安装进度窗口。
 
@@ -152,6 +157,12 @@ git worktree remove --force $wt
 ```
 https://purge.jsdelivr.net/gh/<user>/CursorMotion@mirror/update.json
 ```
+
+### 6.1.1 自动检查更新与兼容性约定
+
+- **自动更新（默认开启，仅检查与通知）**：由 `[Update] AutoUpdate=1` 控制（旧配置缺省开启），可在设置「系统」页关闭；每次启动约 8 秒后检查一次，运行期间每 7 天检查一次，失败按 5 分钟→30 分钟→2 小时→6 小时退避重试。发现新版本用托盘气泡通知，点击气泡直接用缓存清单打开更新窗口；不会自动下载或安装。同一版本只提醒一次，记录在 `%APPDATA%\CursorMotion\update_state.ini` 的 `NotifiedVersion`；当前版本追上或用户手动检查后清除/更新该记录。手动「检查更新」始终可用。
+- **协议只增不减**：`src/update.cpp` 的 `BuildManifestUrlsFor()` 是唯一候选线路来源；v1.0.3 起的所有清单 URL、`schema=2` 字段（version / notes / setup / sha256 / size / url / mirrors / page）、资产命名（`CursorMotionSetup-vX.Y.Z.exe` / `update.json`）与孤儿 `mirror` 分支契约为兼容基线，后续只允许在末尾追加候选，不得删除、改名或修改字段含义。
+- **旧版 v1.0.0–v1.0.2 认识的四条线路全部保留并补齐**：`cdn.jsdelivr.net/...@mirror/update.json`（维护 mirror 分支 + purge）、`github.com/.../releases/latest/download/update.json`（每次上传 + 保留旧 Release 资产）、`cdn.jsdelivr.net/...@main/update.json` 与 `raw.githubusercontent.com/.../main/update.json`（由 `main` 根目录 `update.json` 提供）。只要网络能访问其中任一旧线路，旧版即可通过自带检查更新升级到新版；若网络层面同时封锁 `github.com`、`raw.githubusercontent.com`、`cdn.jsdelivr.net`，旧二进制无法联网获取清单，需要一次性手动安装新版（或给旧版 `[Update] Url=` 配置可达的 HTTPS 清单地址）。
 
 ### 6.2 Gitee / GitCode / 自建 OSS（可选补充）
 

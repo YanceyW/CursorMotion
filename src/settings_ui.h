@@ -85,6 +85,7 @@ public:
     UiRect SnapshotDimTextRowRect() const { return layout_.dimTextRow; }
     UiRect SnapshotDimHandRowRect() const { return layout_.dimHandRow; }
     UiRect SnapshotTiltRowRect() const { return layout_.tiltRow; }
+    UiRect SnapshotAutoUpdateSwitchRect() const { return layout_.sysUpdateAutoSwitch; }
     UiRect SnapshotScrollTrackRect() const { return layout_.scrollTrack; }
     UiRect SnapshotScrollThumbRect() const { return layout_.scrollThumb; }
     float SnapshotContentScroll() const { return contentScroll_; }
@@ -145,6 +146,8 @@ private:
         UiRect sysUiaBtn;
         UiRect sysUpdateRow;
         UiRect sysUpdateBtn;
+        UiRect sysUpdateAutoRow;
+        UiRect sysUpdateAutoSwitch;
         UiRect sysMaintRow;
         UiRect sysResetBtn;
         UiRect sysRestoreBtn;

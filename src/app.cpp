@@ -9,10 +9,24 @@
 #include "settings_dlg.h"
 #include "update.h"
 #include "util.h"
+#include <algorithm>
+#include <atomic>
 #include <memory>
+#include <shellapi.h>
+#include <thread>
 #include <wtsapi32.h>
 
 namespace {
+
+constexpr UINT kMsgAutoUpdateDone = WM_APP + 60;
+constexpr int64_t kAutoUpdateStartupDelayUs = 8LL * 1000000;
+constexpr int64_t kAutoUpdateWeeklyUs = 7LL * 24 * 3600 * 1000000;
+constexpr int64_t kAutoUpdateBackoffUs[] = {
+    5LL * 60 * 1000000,
+    30LL * 60 * 1000000,
+    2LL * 3600 * 1000000,
+    6LL * 3600 * 1000000,
+};
 
 struct AppState {
     HINSTANCE inst = nullptr;
@@ -25,7 +39,32 @@ struct AppState {
     int reassertTick = 0;
     UINT taskbarCreatedMsg = 0;
     bool lastGfxOk = false;
+    std::thread autoUpdateThread;
+    std::atomic<bool> autoUpdateCancel{false};
+    bool autoUpdateInFlight = false;
+    bool autoUpdateCheckOk = false;
+    bool autoUpdateNotifyPending = false;
+    bool autoUpdateWasEnabled = true;
+    int autoUpdateFailures = 0;
+    int64_t nextAutoUpdateUs = 0;
+    updater::Manifest autoUpdateManifest;
 };
+
+void StartAutoUpdateCheck(AppState* st) {
+    if (!st || !st->hwnd || st->autoUpdateInFlight) return;
+    if (st->autoUpdateThread.joinable()) st->autoUpdateThread.join();
+    st->autoUpdateCancel.store(false);
+    st->autoUpdateInFlight = true;
+    st->autoUpdateCheckOk = false;
+    st->autoUpdateThread = std::thread([st]() {
+        updater::Manifest m;
+        const bool fetched = updater::FetchLatestManifest(m, &st->autoUpdateCancel);
+        const bool canceled = st->autoUpdateCancel.load();
+        st->autoUpdateCheckOk = fetched && !canceled;
+        if (st->autoUpdateCheckOk) st->autoUpdateManifest = std::move(m);
+        PostMessageW(st->hwnd, kMsgAutoUpdateDone, canceled ? 1 : 0, 0);
+    });
+}
 
 std::unique_ptr<AppState> g_st;
 
@@ -131,8 +170,45 @@ void HandleMenuCommand(UINT cmd) {
 
 LRESULT CALLBACK TrayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     AppState* st = g_st.get();
+    if (msg == kMsgAutoUpdateDone && st) {
+        if (st->autoUpdateThread.joinable()) st->autoUpdateThread.join();
+        st->autoUpdateInFlight = false;
+        const bool canceled = wParam != 0 || st->autoUpdateCancel.load();
+        const int64_t nowUs = QpcNowUs();
+        Config cfg = GetConfig();
+        if (canceled || !cfg.autoUpdate) {
+            st->nextAutoUpdateUs = nowUs + kAutoUpdateStartupDelayUs;
+        } else if (!st->autoUpdateCheckOk) {
+            const int idx = (int)std::min<size_t>((size_t)st->autoUpdateFailures,
+                                                  sizeof(kAutoUpdateBackoffUs) / sizeof(kAutoUpdateBackoffUs[0]) - 1);
+            st->autoUpdateFailures++;
+            st->nextAutoUpdateUs = nowUs + kAutoUpdateBackoffUs[idx];
+        } else {
+            st->autoUpdateFailures = 0;
+            st->nextAutoUpdateUs = nowUs + kAutoUpdateWeeklyUs;
+            const updater::Manifest& m = st->autoUpdateManifest;
+            const std::wstring notified = updater::GetNotifiedUpdateVersion();
+            if (updater::ShouldNotifyForVersion(m.version, notified)) {
+                updater::SetNotifiedUpdateVersion(m.version);
+                st->autoUpdateNotifyPending = true;
+                const std::wstring title = L"发现新版本 v" + m.version;
+                TrayBalloon(title.c_str(), L"点击查看更新内容并安装", NIIF_INFO);
+            } else {
+                updater::PruneNotifiedUpdateVersion();
+            }
+        }
+        return 0;
+    }
     if (msg == kMsgTray) {
         UINT ev = (UINT)LOWORD(lParam);
+        if (ev == NIN_BALLOONUSERCLICK) {
+            if (st && st->autoUpdateNotifyPending && st->autoUpdateManifest.valid) {
+                st->autoUpdateNotifyPending = false;
+                updater::Manifest m = st->autoUpdateManifest;
+                updater::CheckAndPrompt(hwnd, &m);
+            }
+            return 0;
+        }
         if (ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU) {
             HMENU menu = TrayBuildMenu(GetConfig());
             POINT pt;
@@ -206,6 +282,11 @@ LRESULT CALLBACK TrayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             if (cfg.enabled && !st->paused && st->hookOk && st->overlay.GfxOk() && !st->overlay.NativeCursorMode())
                 cursor::HideSystemCursors();
         }
+        const Config autoCfg = GetConfig();
+        if (autoCfg.autoUpdate && updater::HasUpdateSource() && !st->autoUpdateInFlight && !st->paused &&
+            QpcNowUs() >= st->nextAutoUpdateUs) {
+            StartAutoUpdateCheck(st);
+        }
         return 0;
     }
     if (msg == WM_CLOSE) {
@@ -215,6 +296,9 @@ LRESULT CALLBACK TrayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
     if (msg == WM_DESTROY) {
         KillTimer(hwnd, 1);
         if (st) {
+            st->autoUpdateCancel.store(true);
+            if (st->autoUpdateThread.joinable()) st->autoUpdateThread.join();
+            st->autoUpdateInFlight = false;
             cursor::RestoreSystemCursors();
             TrayRemove();
             WTSUnRegisterSessionNotification(hwnd);
@@ -231,6 +315,16 @@ LRESULT CALLBACK TrayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 
 bool AppApplyConfig(const Config& cfg) {
     const bool saved = SetConfigAndSave(cfg);
+    if (g_st) {
+        const bool wasEnabled = g_st->autoUpdateWasEnabled;
+        g_st->autoUpdateWasEnabled = cfg.autoUpdate;
+        if (!cfg.autoUpdate) {
+            g_st->autoUpdateCancel.store(true);
+            g_st->autoUpdateNotifyPending = false;
+        } else if (!wasEnabled) {
+            g_st->nextAutoUpdateUs = QpcNowUs() + kAutoUpdateStartupDelayUs;
+        }
+    }
     ApplyEffective();
     return saved;
 }
@@ -275,6 +369,7 @@ int RunApp(HINSTANCE hInst, bool forceWarp) {
 
     TrayAdd(st->hwnd, hInst, kMsgTray);
     if (!st->hookOk || !gfxOk) {
+        st->autoUpdateNotifyPending = false;
         TrayBalloon(kAppTitle, L"灵动鼠标未能启动，请重新启动程序；如仍失败，请重新安装。", NIIF_WARNING);
     }
 
@@ -286,11 +381,15 @@ int RunApp(HINSTANCE hInst, bool forceWarp) {
 
     const std::wstring updatedVersion = ConsumeUpdateCompleteMarker();
     if (updatedVersion == kAppVersion && st->hookOk && gfxOk) {
+        st->autoUpdateNotifyPending = false;
         const std::wstring balloon = std::wstring(L"CursorMotion 已更新到 v") + updatedVersion + L" 并已重新启动。";
         TrayBalloon(L"更新完成", balloon.c_str(), NIIF_INFO);
     } else if (ConfigFileCreatedOnLoad() && st->hookOk && gfxOk) {
+        st->autoUpdateNotifyPending = false;
         TrayBalloon(L"灵动鼠标已启动", L"双击托盘图标打开设置 · 右键切换效果与主题", NIIF_INFO);
     }
+    st->autoUpdateWasEnabled = cfg.autoUpdate;
+    st->nextAutoUpdateUs = QpcNowUs() + kAutoUpdateStartupDelayUs;
     SetTimer(st->hwnd, 1, 1000, nullptr);
 
     MSG msg;

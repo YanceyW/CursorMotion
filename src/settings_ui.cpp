@@ -74,6 +74,7 @@ enum : int {
     UID_SYS_UPDATE = 502,
     UID_SYS_RESET = 503,
     UID_SYS_RESTORE = 504,
+    UID_SYS_AUTO_UPDATE = 505,
     UID_CHIP = 600,
     UID_SAVE = 701,
     UID_DROP_ITEM = 800,
@@ -337,11 +338,19 @@ void SettingsUi::BuildLayout() {
         layout_.sysUiaBtn = {layout_.sysUiaRow.r - 94, layout_.sysUiaRow.t + 46, layout_.sysUiaRow.r - 14,
                              layout_.sysUiaRow.t + 76};
         y += 98.0f;
+        layout_.sysUpdateRow = {};
+        layout_.sysUpdateBtn = {};
+        layout_.sysUpdateAutoRow = {};
+        layout_.sysUpdateAutoSwitch = {};
         if (hasUpdateSource_) {
-            layout_.sysUpdateRow = {mainX, y, mainX + leftW, y + 68.0f};
+            layout_.sysUpdateRow = {mainX, y, mainX + leftW, y + 124.0f};
             layout_.sysUpdateBtn = {layout_.sysUpdateRow.r - 108, layout_.sysUpdateRow.t + 20,
                                     layout_.sysUpdateRow.r - 14, layout_.sysUpdateRow.t + 50};
-            y += 78.0f;
+            layout_.sysUpdateAutoRow = {layout_.sysUpdateRow.l, layout_.sysUpdateRow.t + 58,
+                                        layout_.sysUpdateRow.r, layout_.sysUpdateRow.b};
+            layout_.sysUpdateAutoSwitch = {layout_.sysUpdateRow.r - 48, layout_.sysUpdateRow.t + 74,
+                                           layout_.sysUpdateRow.r - 8, layout_.sysUpdateRow.t + 98};
+            y += 134.0f;
         }
         layout_.sysMaintRow = {mainX, y, mainX + leftW, y + 104.0f};
         layout_.sysResetBtn = {layout_.sysMaintRow.l + 14, layout_.sysMaintRow.t + 36, layout_.sysMaintRow.l + 142,
@@ -752,6 +761,7 @@ int SettingsUi::HitTest(float x, float y) const {
         if (layout_.sysAutoRow.Contains(x, y)) return UID_SYS_AUTO;
         if (layout_.sysUiaBtn.Contains(x, y)) return UID_SYS_UIA;
         if (hasUpdateSource_ && layout_.sysUpdateBtn.Contains(x, y)) return UID_SYS_UPDATE;
+        if (hasUpdateSource_ && layout_.sysUpdateAutoRow.Contains(x, y)) return UID_SYS_AUTO_UPDATE;
         if (layout_.sysResetBtn.Contains(x, y)) return UID_SYS_RESET;
         if (layout_.sysRestoreBtn.Contains(x, y)) return UID_SYS_RESTORE;
     }
@@ -915,10 +925,16 @@ void SettingsUi::Activate(int id) {
         action_ = UiAction::CheckUpdate;
         return;
     }
+    if (id == UID_SYS_AUTO_UPDATE) {
+        cfg_.autoUpdate = !cfg_.autoUpdate;
+        return;
+    }
     if (id == UID_SYS_RESET) {
         const bool keepAuto = autoStart_;
+        const bool keepAutoUpdate = cfg_.autoUpdate;
         cfg_ = Config{};
         autoStart_ = keepAuto;
+        cfg_.autoUpdate = keepAutoUpdate;
         openDropdown_ = 0;
         editingColor_ = -1;
         colorError_ = false;
@@ -966,7 +982,10 @@ void SettingsUi::FocusOrder(std::vector<int>& order) const {
     } else {
         order.push_back(UID_SYS_AUTO);
         order.push_back(UID_SYS_UIA);
-        if (hasUpdateSource_) order.push_back(UID_SYS_UPDATE);
+        if (hasUpdateSource_) {
+            order.push_back(UID_SYS_AUTO_UPDATE);
+            order.push_back(UID_SYS_UPDATE);
+        }
         order.push_back(UID_SYS_RESET);
         order.push_back(UID_SYS_RESTORE);
     }
@@ -1957,6 +1976,12 @@ void SettingsUi::DrawSystemPage(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* br)
         DrawText(rt, br, cur, UiRect{ur.l + 14, ur.t + 29, ur.r - 124, ur.t + 48}, fmtSmall_, kText2);
         DrawPillButton(rt, br, layout_.sysUpdateBtn, L"检查更新", false, hoverId_ == UID_SYS_UPDATE,
                        activeId_ == UID_SYS_UPDATE, focusId_ == UID_SYS_UPDATE);
+        DrawText(rt, br, L"自动更新", UiRect{ur.l + 14, ur.t + 60, ur.r - 56, ur.t + 80}, fmtBodyBold_, kText);
+        DrawText(rt, br, L"每次启动及每周检测一次，发现新版本时通知",
+                 UiRect{ur.l + 14, ur.t + 80, ur.r - 56, ur.b - 6}, fmtSmall_, kText2);
+        DrawSwitch(rt, br, layout_.sysUpdateAutoSwitch, cfg_.autoUpdate, hoverId_ == UID_SYS_AUTO_UPDATE,
+                   focusId_ == UID_SYS_AUTO_UPDATE);
+        if (focusId_ == UID_SYS_AUTO_UPDATE) DrawFocusRing(rt, br, layout_.sysUpdateAutoRow, 10.0f);
     }
 
     const UiRect m = layout_.sysMaintRow;
@@ -2289,6 +2314,7 @@ int RunRenderSettings(const std::wstring& outPngPath) {
     bool sliderDragOk = false;
     bool dimToggleOk = false;
     bool tiltToggleOk = false;
+    bool autoUpdateToggleOk = false;
     {
         ui.SetState(def, true, true);
         const UiRect sb = ui.SnapshotSaveButtonRect();
@@ -2339,6 +2365,15 @@ int RunRenderSettings(const std::wstring& outPngPath) {
         ui.OnMouseUp((tr.l + tr.r) * 0.5f, (tr.t + tr.b) * 0.5f);
         tiltToggleOk = rowVisible && !ui.GetConfig().pointerTilt && ui.GetPreviewMode() == PreviewMode::All;
         ui.ConsumeAction();
+        ui.SetState(def, true, true);
+        ui.SetPage(SettingsPage::System);
+        const UiRect au = ui.SnapshotAutoUpdateSwitchRect();
+        autoUpdateToggleOk = au.W() > 0.0f && au.H() > 0.0f;
+        if (autoUpdateToggleOk) {
+            ui.OnMouseDown((au.l + au.r) * 0.5f, (au.t + au.b) * 0.5f);
+            ui.OnMouseUp((au.l + au.r) * 0.5f, (au.t + au.b) * 0.5f);
+            autoUpdateToggleOk = !ui.GetConfig().autoUpdate;
+        }
     }
 
     bool allOk = true;
@@ -2359,6 +2394,8 @@ int RunRenderSettings(const std::wstring& outPngPath) {
     report += dimToggleOk ? " pointer-dim=OK" : " pointer-dim=FAIL";
     if (!tiltToggleOk) allOk = false;
     report += tiltToggleOk ? " pointer-tilt=OK" : " pointer-tilt=FAIL";
+    if (!autoUpdateToggleOk) allOk = false;
+    report += autoUpdateToggleOk ? " auto-update=OK" : " auto-update=FAIL";
     report += "\r\n";
     WriteTextStdout(report.c_str());
     return allOk ? 0 : 1;

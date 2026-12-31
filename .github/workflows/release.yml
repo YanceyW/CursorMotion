@@ -151,3 +151,54 @@ jobs:
           git -C $wt commit -m "mirror: CursorMotion $env:TAG"
           git -C $wt push --force origin HEAD:refs/heads/mirror
           git worktree remove --force $wt
+
+      - name: Sync root update.json to main (legacy @main/raw fallback)
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          Copy-Item -LiteralPath 'release\update.json' -Destination 'update.json' -Force
+          git add update.json
+          $pending = (& git diff --cached --name-only)
+          if ($pending) {
+            git commit -m "chore: sync update.json for $env:TAG [skip ci]"
+            git push origin HEAD:main
+            if ($LASTEXITCODE -ne 0) { throw 'failed to push root update.json to main' }
+          } else {
+            Write-Host 'root update.json already current'
+          }
+
+      - name: Purge jsDelivr and verify published manifests
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = $env:VERSION
+          try {
+            Invoke-RestMethod -Uri "https://purge.jsdelivr.net/gh/${{ github.repository }}@mirror/update.json" -TimeoutSec 25 | Out-Null
+          } catch {
+            Write-Warning ("jsDelivr purge request failed (cache will refresh naturally): " + $_.Exception.Message)
+          }
+          $releaseManifest = Invoke-RestMethod -Uri "https://github.com/${{ github.repository }}/releases/latest/download/update.json" -TimeoutSec 30
+          if ([string]$releaseManifest.version -ne $ver) { throw "release latest manifest version=$($releaseManifest.version), expected=$ver" }
+          $rootContent = Invoke-RestMethod -Uri "https://api.github.com/repos/${{ github.repository }}/contents/update.json?ref=main" -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'User-Agent' = 'CursorMotion-CI' } -TimeoutSec 30
+          $rootText = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($rootContent.content -replace '\s', '')))
+          $rootManifest = $rootText | ConvertFrom-Json
+          if ([string]$rootManifest.version -ne $ver) { throw "root main update.json version=$($rootManifest.version), expected=$ver" }
+          $mirrors = @($releaseManifest.mirrors)
+          if ($mirrors.Count -lt 1) { throw 'published update.json has no installer mirrors' }
+          Write-Host "published manifests OK (v$ver, mirrors=$($mirrors.Count))"
+          foreach ($u in @(
+            "https://fastly.jsdelivr.net/gh/${{ github.repository }}@mirror/update.json",
+            "https://gcore.jsdelivr.net/gh/${{ github.repository }}@mirror/update.json"
+          )) {
+            try {
+              $m = Invoke-RestMethod -Uri $u -TimeoutSec 20
+              if ([string]$m.version -eq $ver) { Write-Host "edge mirror current: $u (v$ver)" }
+              else { Write-Warning "edge mirror cache not refreshed yet: $u (v$($m.version))" }
+            } catch {
+              Write-Warning "edge mirror check failed: $u ($($_.Exception.Message))"
+            }
+          }

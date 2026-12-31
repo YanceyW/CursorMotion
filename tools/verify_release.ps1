@@ -137,6 +137,17 @@ if ($IncludeRelease) {
     if ($upd.setup -ne "CursorMotionSetup-v$ver.exe") { throw "update.json setup=$($upd.setup) unexpected" }
     if ([int64]$upd.size -ne (Get-Item -LiteralPath $relSetup).Length) { throw 'update.json size mismatch' }
     if (([string]$upd.sha256).ToLowerInvariant() -ne $relSetupHash) { throw 'update.json sha256 mismatch' }
+    $mirrorUrls = @($upd.mirrors)
+    if ($mirrorUrls.Count -lt 1) { throw 'update.json mirrors missing' }
+    foreach ($mu in $mirrorUrls) {
+        if ([string]$mu -notmatch '^https://') { throw "update.json mirror must be HTTPS: $mu" }
+    }
+    if (-not ($mirrorUrls | Where-Object { $_ -match '^https://gh-proxy\.com/' })) {
+        throw 'update.json mirrors missing gh-proxy.com installer mirror'
+    }
+    if (-not ($mirrorUrls | Where-Object { $_ -match '^https://ghproxy\.net/' })) {
+        throw 'update.json mirrors missing ghproxy.net installer mirror'
+    }
 
     $mirrorDir = Join-Path $release 'mirror'
     $mirrorSetup = Join-Path $mirrorDir $upd.setup

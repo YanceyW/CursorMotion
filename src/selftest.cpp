@@ -655,7 +655,7 @@ int RunSelfTest(const std::wstring& outPath) {
     }
     {
         Config c;
-        sw.Check(c.enabled && !c.arc && c.pointerTilt && c.clickBounce && c.dragInertia && c.trail && c.glow && c.scroll && c.focus &&
+        sw.Check(c.enabled && c.autoUpdate && !c.arc && c.pointerTilt && c.clickBounce && c.dragInertia && c.trail && c.glow && c.scroll && c.focus &&
                      c.dimOnText && c.dimOnHand &&
                      c.theme == 0 && c.fps == 0 && c.trailStyle == (int)TrailStyle::Flow &&
                      c.glowStyle == (int)GlowStyle::Orbit && c.clickStyle == (int)ClickStyle::Firework &&
@@ -663,7 +663,7 @@ int RunSelfTest(const std::wstring& outPath) {
                      c.scrollStyle == (int)ScrollStyle::Dial && c.focusSensitivity == (int)FocusSensitivity::Low &&
                      c.effectIntensity == (int)EffectIntensity::Bold && !c.customPalette &&
                      c.effectPrimary == 0x4FC3F7 && c.effectSecondary == 0xFF7AB6,
-                 "default config matches recommended profile (arc off, orbit glow, firework click, starlight focus, tether drag, dial scroll, bold intensity, pointer fade on)");
+                 "default config matches recommended profile (auto update on, arc off, orbit glow, firework click, starlight focus, tether drag, dial scroll, bold intensity, pointer fade on)");
         uint32_t col = 0;
         sw.Check(ParseHexColor(L"#4fc3f7", &col) && col == 0x4FC3F7 && FormatHexColor(col) == L"#4FC3F7" &&
                      !ParseHexColor(L"#12345", &col) && ParseHexColor(L"  FF7AB6 ", &col) && col == 0xFF7AB6,
@@ -1029,6 +1029,18 @@ int RunSelfTest(const std::wstring& outPath) {
                  "settings compact layout hides preview below 820 DIP and restores it when widened");
     }
     {
+        SettingsUi ui;
+        ui.SetState(Config{}, true, true);
+        ui.SetSize(980.0f, 620.0f, 1.0f);
+        ui.SetPage(SettingsPage::System);
+        const UiRect swr = ui.SnapshotAutoUpdateSwitchRect();
+        const bool visible = swr.W() > 0.0f && swr.H() > 0.0f;
+        ui.OnMouseDown((swr.l + swr.r) * 0.5f, (swr.t + swr.b) * 0.5f);
+        ui.OnMouseUp((swr.l + swr.r) * 0.5f, (swr.t + swr.b) * 0.5f);
+        sw.Check(visible && !ui.GetConfig().autoUpdate,
+                 "settings system page auto-update switch toggles config");
+    }
+    {
         sw.Check(updater::FormatByteSize(0) == L"0 B" && updater::FormatByteSize(1536) == L"1.5 KB" &&
                      updater::FormatByteSize(3ULL * 1024 * 1024 + 512 * 1024) == L"3.5 MB",
                  "update download byte size formatting");
@@ -1041,6 +1053,8 @@ int RunSelfTest(const std::wstring& outPath) {
                      updater::FormatEta(-1).empty(),
                  "update download ETA formatting");
         sw.Check(updater::SelfTestManifestValidation(), "update manifest validation rejects missing/bad metadata");
+        sw.Check(updater::SelfTestManifestContract(), "update manifest URL contract preserves all legacy and mirror lines");
+        sw.Check(updater::SelfTestAutoUpdateState(), "auto-update notify decision and state persistence");
     }
 
     {
@@ -1055,16 +1069,19 @@ int RunSelfTest(const std::wstring& outPath) {
         c.pointerTilt = false;
         c.theme = 2;
         c.fps = 144;
+        c.autoUpdate = false;
         c.effectPrimary = 0x123456;
         const bool saved = SaveConfigFileAtomic(c, path);
         c.pointerTilt = true;
         c.theme = 3;
         c.fps = 120;
+        c.autoUpdate = true;
         const bool saved2 = SaveConfigFileAtomic(c, path);
         const bool readBack = saved && saved2 &&
                               GetPrivateProfileIntW(L"Effects", L"PointerTilt", 0, path.c_str()) == 1 &&
                               GetPrivateProfileIntW(L"Appearance", L"Theme", -1, path.c_str()) == 3 &&
-                              GetPrivateProfileIntW(L"Appearance", L"Fps", -1, path.c_str()) == 120;
+                              GetPrivateProfileIntW(L"Appearance", L"Fps", -1, path.c_str()) == 120 &&
+                              GetPrivateProfileIntW(L"Update", L"AutoUpdate", -1, path.c_str()) == 1;
         const bool noTemp = GetFileAttributesW(tmpPath.c_str()) == INVALID_FILE_ATTRIBUTES;
         DeleteFileW(path.c_str());
         DeleteFileW(tmpPath.c_str());

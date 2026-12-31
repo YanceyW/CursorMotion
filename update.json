@@ -1,0 +1,11 @@
+{
+  "schema": 2,
+  "version": "1.0.3",
+  "notes": "• 修复「检查更新失败」与更新下载：清单新增 gh-proxy.com / ghproxy.net 实时加速线路与 fastly / gcore jsDelivr 备用线路；检查更新会比较各线路版本并优先采用较新清单，避免旧 CDN 缓存掩盖新版本。\n• 更新下载更可靠：下载改为优先尝试清单 mirrors，再回退官方地址（下载前仍强制校验大小与 SHA-256）；安装包镜像改由 gh-proxy.com / ghproxy.net 提供，不再使用会拒绝分发 .exe 的 jsDelivr 安装包地址。\n• 发布方式：暂不接入 SignPath，继续沿用此前未签名发布 + 安装时本机自签 UIAccess 副本的方式；CI Release 工作流改为直接构建、自测、打包并发布，不再因缺少 SignPath 凭据而失败。\n• 包含 v1.0.2 全部改进：覆盖层改为单个 IDCompositionSurface + 单 visual 原子提交，修复快速移动时随机闪现第二个光标；安装卸载目录安全校验与仅删除自身文件；更新清单字段/SHA-256/大小校验加固；配置原子写入与保存失败提示、关闭未保存确认、设置窗口可缩放与窄屏紧凑布局。",
+  "setup": "CursorMotionSetup-v1.0.3.exe",
+  "sha256": "a9d7a738c61754be2999ae97cd0a2e2309d67176fc28b80f49da68b7d4a2f175",
+  "size": 1221120,
+  "url": "https://github.com/YanceyW/CursorMotion/releases/download/v1.0.3/CursorMotionSetup-v1.0.3.exe",
+  "mirrors": ["https://gh-proxy.com/https://github.com/YanceyW/CursorMotion/releases/download/v1.0.3/CursorMotionSetup-v1.0.3.exe", "https://ghproxy.net/https://github.com/YanceyW/CursorMotion/releases/download/v1.0.3/CursorMotionSetup-v1.0.3.exe"],
+  "page": "https://github.com/YanceyW/CursorMotion/releases/tag/v1.0.3"
+}

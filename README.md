@@ -96,9 +96,10 @@ Windows 系统级「灵动鼠标指针」托盘应用：全套 **16 种纯平 2D
 
 ## 检查更新（含中国大陆网络）
 
-- 仅当构建时通过 `-Repo 用户名/仓库名`（或 `-Mirror` / 运行时 `[Update] Url=`）写入真实更新源时，设置「系统」页才显示「检查更新」；本地开发构建（占位 `OWNER/CursorMotion`）直接隐藏该入口，界面不出现任何 `config.ini`/GitHub 配置说明。`tools/package_release.ps1` 也会拒绝在未提供真实 `-Repo` 时打包发布包。
+- 仅当构建时通过 `-Repo 用户名/仓库名`（或 `-Mirror` / 运行时 `[Update] Url=`）写入真实更新源时，设置「系统」页才显示「检查更新」与「自动更新」；本地开发构建（占位 `OWNER/CursorMotion`）直接隐藏该入口，界面不出现任何 `config.ini`/GitHub 配置说明。`tools/package_release.ps1` 也会拒绝在未提供真实 `-Repo` 时打包发布包。
+- **自动更新（默认开启，仅自动检查与通知）**：可在设置「系统」页「软件更新」卡片用开关启用或关闭（配置键 `[Update] AutoUpdate=1`，旧配置缺省视为开启）。开启后每次启动约 8 秒后检查一次，运行期间每 7 天检查一次；检查在后台线程进行，失败按 5 分钟→30 分钟→2 小时→6 小时退避重试，不弹错误窗口。发现新版本时用托盘气泡「发现新版本 vX.Y.Z」通知，点击气泡直接用已缓存的清单打开更新窗口查看说明并下载安装（不会自动下载或安装）；同一版本只提醒一次（记录在 `%APPDATA%\CursorMotion\update_state.ini`），用户手动检查过该版本后也不再重复提醒。关闭自动更新不影响手动「检查更新」。
 - 点击「检查更新」后：
-  - 依次尝试更新清单：`config.ini [Update] Url=`（自定义，仅支持 `https://`）→ 构建时 `-Mirror` → `gh-proxy.com` / `ghproxy.net` 加速的 `github.com/<repo>/releases/latest/download/update.json`（实时权威线路）→ `fastly.jsdelivr.net` / `gcore.jsdelivr.net` 的 `@mirror/update.json` → GitHub 官方 → `cdn.jsdelivr.net` `@mirror` → `raw.githubusercontent.com` 兜底；会采用所有可用线路中版本号最高的清单，避免旧 CDN 缓存掩盖新版本；清单必须提供合法 `sha256`、正数 `size` 与 HTTPS 下载地址，下载前会校验字段并限制响应体积
+  - 依次尝试更新清单：`config.ini [Update] Url=`（自定义，仅支持 `https://`）→ 构建时 `-Mirror` → `gh-proxy.com` / `ghproxy.net` 加速的 `github.com/<repo>/releases/latest/download/update.json`（实时权威线路）→ `fastly.jsdelivr.net` / `gcore.jsdelivr.net` 的 `@mirror/update.json` → GitHub 官方 → `cdn.jsdelivr.net` `@mirror` → `raw.githubusercontent.com` → `fastly / gcore / cdn` 的 `@main/update.json` 兜底；会采用所有可用线路中版本号最高的清单，避免旧 CDN 缓存掩盖新版本；清单必须提供合法 `sha256`、正数 `size` 与 HTTPS 下载地址，下载前会校验字段并限制响应体积
   - 更新窗口顶部固定显示四步状态（检查更新 / 下载安装包 / 校验文件 / 开始安装）：发现新版本时显示版本号、当前版本、安装包大小与可滚动的更新内容；点击「立即更新」后先尝试清单 `mirrors`（打包时自动包含 gh-proxy.com / ghproxy.net 安装包地址，可再追加 Gitee/GitCode 等）再回退 `url`，下载安装包到 `%APPDATA%\CursorMotion\Update\`，实时显示进度条、已下载/总量、网速与预计剩余时间，并可随时取消下载
   - 下载完成后自动校验大小与 SHA-256；校验通过显示「更新已准备就绪」，点击「开始安装」后启动安装器并退出主程序。安装器更新界面先显示安装中，再显示安装完成与正在重启软件，随后自动启动新版本；新版本启动后托盘气泡提示「更新完成」。安装过程保留原安装目录、开机自启与增强显示设置。检查或下载失败时可直接重试、打开发布页手动下载或关闭
 - 仓库/镜像配置：
@@ -111,6 +112,7 @@ Windows 系统级「灵动鼠标指针」托盘应用：全套 **16 种纯平 2D
     Page=https://github.com/用户名/CursorMotion/releases
     ```
 - **中国大陆用户**：更新清单优先走 gh-proxy.com / ghproxy.net 加速的 GitHub Release 清单，再回退 fastly / gcore jsDelivr `@mirror`；安装包由 gh-proxy.com / ghproxy.net 下载并校验 SHA-256；也可用 `package_release.ps1 -Mirrors @(...)` 追加 Gitee / GitCode / 自建 OSS 下载地址。完整发布与镜像方案见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
+- **更新协议兼容**：v1.0.3 起固定更新协议——已有候选线路、`schema=2` 清单字段、资产文件名与 `mirror` 分支契约不删除、不改名，未来只追加新线路；`main` 根目录同步 `update.json` 以补齐旧版检查的 `@main` / raw 线路。已安装 v1.0.0–v1.0.2 的用户只要网络能访问 GitHub 或 jsDelivr 的任一旧线路，仍可通过软件自带检查更新升级；若网络同时屏蔽 `github.com`、`raw.githubusercontent.com`、`cdn.jsdelivr.net`，则需一次性手动安装新版安装包。
 
 ## 发布（维护者）
 
@@ -133,7 +135,7 @@ git push origin main
 git push origin vX.Y.Z
 ```
 
-CI（`.github/workflows/release.yml`）会自动校验 tag 与 `kAppVersion` 一致、注入当前仓库更新源、构建未签名主程序与安装器、校验 PE 版本元数据与内嵌载荷、执行 `--selftest` / `--render-preview` / `--render-settings` / `--update-info`、打包、创建 GitHub Release 资产并推送孤儿 `mirror` 分支。发布后核验 Release 资产、`update.json` 与 `mirror` 分支，并运行 `CursorMotion.exe --update-selftest https://gh-proxy.com/https://github.com/<repo>/releases/latest/download/update.json`；已有官方版本的用户点击「检查更新」即可升级。详细步骤（含 manual workflow_dispatch、镜像与缓存刷新、发布前检查清单）见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
+CI（`.github/workflows/release.yml`）会自动校验 tag 与 `kAppVersion` 一致、注入当前仓库更新源、构建未签名主程序与安装器、校验 PE 版本元数据与内嵌载荷、执行 `--selftest` / `--render-preview` / `--render-settings` / `--update-info`、打包、创建 GitHub Release 资产、推送孤儿 `mirror` 分支、把 `release\update.json` 同步到 `main` 根目录（供旧版 `@main` / raw 线路使用），并 purge jsDelivr 与校验线上清单。发布后核验 Release 资产、`update.json`、`main` 根清单与 `mirror` 分支，并运行 `CursorMotion.exe --update-selftest https://gh-proxy.com/https://github.com/<repo>/releases/latest/download/update.json`；已有官方版本的用户点击「检查更新」或等待自动检查即可升级。详细步骤（含 manual workflow_dispatch、镜像与缓存刷新、发布前检查清单）见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
 
 ## 使用
 
@@ -143,7 +145,7 @@ CI（`.github/workflows/release.yml`）会自动校验 tag 与 `kAppVersion` 一
   - 预览：支持「全部 / 移动拖尾 / 光晕呼吸 / 点击特效 / 晃动聚光 / 拖拽特效 / 滚轮提示」；单类预览会循环演示该类事件（移动拖尾单类预览会体现微弧设置，其它单类预览不叠加指针摆头），效果关闭时仍可仅预览
   - 配色：跟随主题或自定义主色与点缀色（取色器 + `#RRGGBB` 输入 + 交换 + 恢复主题色）、特效强度滑块（轻/标准/强）
   - 外观：5 套主题、动画流畅度滑块（自动 / 60 / 120 / 144 / 240）、指针避让（文本选择时淡化特效 / 可交互控件时淡化特效，默认开启）
-  - 系统：开机自启、增强显示、检查更新（仅构建时写入真实更新源才显示）、恢复默认、暂停并还原系统指针
+  - 系统：开机自启、增强显示、软件更新（检查更新、自动更新开关；仅构建时写入真实更新源才显示）、恢复默认、暂停并还原系统指针
   - 「保存」提交全部设置并热生效，面板保持打开并提示「已保存」；关闭时如存在未保存修改会提示保存/放弃/取消，保存失败会给出原因；同一时间只保留一个设置窗口；预览仅在设置窗口位于前台且可见时重绘；窗口可拖动边缘调整大小或最大化，宽度较窄时会折叠预览区以保证内容不重叠
 - **配置文件**：`%APPDATA%\CursorMotion\config.ini`（首次运行自动生成）。旧版配置键完全兼容；开关与样式键：`Arc/PointerTilt/TrailStyle/GlowStyle/ClickStyle/FocusStyle/DragStyle/ScrollStyle/FocusSensitivity/EffectIntensity/PaletteMode/PrimaryColor/SecondaryColor/DimOnText/DimOnHand`（缺少 `PointerTilt` 的旧配置默认视为开启）
 - **锁屏 / UAC**：自动暂停并在解锁回桌面后恢复

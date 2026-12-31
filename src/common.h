@@ -42,6 +42,7 @@ constexpr float kMarginB = 120.0f;
 
 struct Config {
     bool enabled = true;
+    bool autoUpdate = true;  // automatic update check on startup / weekly (notify only)
     bool arc = false;
     bool pointerTilt = true;
     bool clickBounce = true;

@@ -58,9 +58,15 @@ CursorMotion 灵动鼠标 v{{VERSION}} — 安装与使用说明
 
 【检查更新】
 - 设置「系统」页或托盘右键菜单点击「检查更新」（当前版本显示在系统页）；正式安装包会显示该入口
+- **自动更新（默认开启，仅检查与通知）**：设置「系统」页「软件更新」卡片可开启/关闭。开启后每次启动约 8 秒
+  后检查一次、运行期间每 7 天检查一次；发现新版本时托盘气泡提示，点击气泡打开更新窗口下载安装；同一版本
+  只提醒一次，不自动下载或安装。关闭后仍可手动「检查更新」
 - 默认尝试顺序：config.ini 自定义地址 → 内置镜像 → gh-proxy.com / ghproxy.net 加速的 GitHub Release
-  清单 → fastly / gcore jsDelivr @mirror → GitHub 官方 → cdn.jsdelivr.net → raw.githubusercontent；
-  会采用可用线路中版本号最高的清单
+  清单 → fastly / gcore jsDelivr @mirror → GitHub 官方 → cdn.jsdelivr.net → raw.githubusercontent →
+  fastly / gcore / cdn @main；会采用可用线路中版本号最高的清单
+- 更新协议固定兼容：已有线路、schema=2 字段、文件名与 mirror 分支不再更换，只追加新线路；已安装旧版
+  （v1.0.0–v1.0.2）只要网络能访问 GitHub 或 jsDelivr 任一旧线路仍可检查升级；若网络同时屏蔽 github.com、
+  raw.githubusercontent.com、cdn.jsdelivr.net，则需一次性手动安装新版，之后即可正常自动/手动检查更新
 - 更新窗口顶部显示四步状态：检查更新 → 下载安装包 → 校验文件 → 开始安装；发现新版本时显示版本号、
   当前版本、安装包大小与可滚动的更新内容；已是最新版本时给出明确提示
 - 下载过程实时显示进度条、已下载大小/总量、百分比、网速与预计剩余时间，并可随时「取消下载」；

@@ -41,6 +41,7 @@ void LoadConfig() {
 
     Config c;
     c.enabled = GetPrivateProfileIntW(L"General", L"Enabled", 1, path.c_str()) != 0;
+    c.autoUpdate = GetPrivateProfileIntW(L"Update", L"AutoUpdate", 1, path.c_str()) != 0;
     c.arc = GetPrivateProfileIntW(L"Effects", L"Arc", 0, path.c_str()) != 0;
     c.pointerTilt = GetPrivateProfileIntW(L"Effects", L"PointerTilt", 1, path.c_str()) != 0;
     c.clickBounce = GetPrivateProfileIntW(L"Effects", L"ClickBounce", 1, path.c_str()) != 0;
@@ -104,6 +105,7 @@ bool SaveConfigFileAtomic(const Config& in, const std::wstring& path) {
         if (ok && !WritePrivateProfileStringW(sec, key, val.c_str(), tmp.c_str())) ok = false;
     };
     W(L"General", L"Enabled", c.enabled ? L"1" : L"0");
+    W(L"Update", L"AutoUpdate", c.autoUpdate ? L"1" : L"0");
     W(L"Effects", L"Arc", c.arc ? L"1" : L"0");
     W(L"Effects", L"PointerTilt", c.pointerTilt ? L"1" : L"0");
     W(L"Effects", L"ClickBounce", c.clickBounce ? L"1" : L"0");

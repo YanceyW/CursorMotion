@@ -39,18 +39,6 @@ namespace updater {
 
 namespace {
 
-struct Manifest {
-    std::wstring version;
-    std::wstring notes;
-    std::wstring setup;
-    std::wstring sha256;
-    std::wstring url;
-    std::wstring page;
-    std::vector<std::wstring> mirrors;
-    long long size = 0;
-    bool valid = false;
-};
-
 std::wstring Utf8ToWide(const std::string& s) {
     if (s.empty()) return L"";
     int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
@@ -428,6 +416,103 @@ int CompareVer(const std::wstring& a, const std::wstring& b) {
     return 0;
 }
 
+std::wstring ResolveUpdateRepo() {
+    std::wstring repo = GetCfgStr(L"Repo");
+    if (repo.empty()) repo = Utf8ToWide(CM_UPDATE_REPO);
+    return repo;
+}
+
+// Candidate list is a compatibility contract: old clients still query the earlier entries, so
+// existing URLs must never be removed or renamed. New fallbacks are only appended at the end.
+std::vector<std::wstring> BuildManifestUrlsFor(const std::wstring& cfgUrl, const std::wstring& compiledMirror,
+                                               const std::wstring& repo) {
+    std::vector<std::wstring> manifestUrls;
+    if (!cfgUrl.empty()) manifestUrls.push_back(cfgUrl);
+    if (!compiledMirror.empty()) manifestUrls.push_back(compiledMirror);
+    if (!repo.empty() && repo != L"OWNER/CursorMotion") {
+        // Live GitHub Release manifest via public accelerators: authoritative release content, so a
+        // stale jsDelivr branch cache cannot hide a new version.
+        manifestUrls.push_back(L"https://gh-proxy.com/https://github.com/" + repo +
+                               L"/releases/latest/download/update.json");
+        manifestUrls.push_back(L"https://ghproxy.net/https://github.com/" + repo +
+                               L"/releases/latest/download/update.json");
+        // v1.0.3 baseline URLs (kept forever).
+        manifestUrls.push_back(L"https://fastly.jsdelivr.net/gh/" + repo + L"@mirror/update.json");
+        manifestUrls.push_back(L"https://gcore.jsdelivr.net/gh/" + repo + L"@mirror/update.json");
+        manifestUrls.push_back(L"https://github.com/" + repo + L"/releases/latest/download/update.json");
+        manifestUrls.push_back(L"https://cdn.jsdelivr.net/gh/" + repo + L"@mirror/update.json");
+        manifestUrls.push_back(L"https://raw.githubusercontent.com/" + repo + L"/main/update.json");
+        // Additional fallbacks for the root main/update.json manifest (appended only).
+        manifestUrls.push_back(L"https://fastly.jsdelivr.net/gh/" + repo + L"@main/update.json");
+        manifestUrls.push_back(L"https://gcore.jsdelivr.net/gh/" + repo + L"@main/update.json");
+        manifestUrls.push_back(L"https://cdn.jsdelivr.net/gh/" + repo + L"@main/update.json");
+    }
+    return manifestUrls;
+}
+
+bool IsLiveManifestSource(const std::wstring& url) {
+    // GitHub Release "latest/download/update.json" endpoints read the authoritative release
+    // directly (including the gh-proxy / ghproxy accelerators); jsDelivr branches may be cached.
+    return url.find(L"/releases/latest/download/update.json") != std::wstring::npos;
+}
+
+bool FetchLatestFromUrls(const std::vector<std::wstring>& urls, const std::atomic<bool>* cancel,
+                         const std::function<void(size_t, size_t)>& onAttempt, Manifest& out) {
+    Manifest best;
+    bool found = false;
+    for (size_t i = 0; i < urls.size(); ++i) {
+        if (cancel && cancel->load()) return false;
+        if (onAttempt) onAttempt(i, urls.size());
+        std::string body;
+        Manifest candidate;
+        if (HttpGet(urls[i], &body, L"", 6000, cancel) && ParseManifest(body, candidate)) {
+            if (!found || CompareVer(candidate.version, best.version) > 0) {
+                best = candidate;
+                found = true;
+            }
+            // A strictly newer version is all callers need. If it is not newer, a live Release
+            // source is authoritative (no need to probe slow/blocked fallbacks); a cached mirror
+            // continues checking so a stale CDN entry cannot hide a new release.
+            if (CompareVer(candidate.version, kAppVersion) > 0 || IsLiveManifestSource(urls[i])) break;
+        }
+    }
+    if (cancel && cancel->load()) return false;
+    if (found) out = best;
+    return found;
+}
+
+std::wstring UpdateStatePath() {
+    return GetAppDataDir() + L"\\update_state.ini";
+}
+
+std::wstring ReadNotifiedVersionAt(const std::wstring& path) {
+    wchar_t buf[64] = {};
+    GetPrivateProfileStringW(L"Update", L"NotifiedVersion", L"", buf, 64, path.c_str());
+    return buf;
+}
+
+bool WriteNotifiedVersionAt(const std::wstring& path, const std::wstring& version) {
+    if (version.empty()) {
+        DeleteFileW(path.c_str());
+        return true;
+    }
+    const std::wstring tmp = path + L".tmp." + std::to_wstring(GetCurrentProcessId());
+    DeleteFileW(tmp.c_str());
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    CloseHandle(h);
+    bool ok = WritePrivateProfileStringW(L"Update", L"NotifiedVersion", version.c_str(), tmp.c_str()) != FALSE;
+    if (!ok) {
+        DeleteFileW(tmp.c_str());
+        return false;
+    }
+    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(tmp.c_str());
+        return false;
+    }
+    return true;
+}
+
 std::string Sha256Hex(const std::wstring& path) {
     HCRYPTPROV prov = 0;
     HCRYPTHASH hash = 0;
@@ -571,6 +656,8 @@ void ApplyUpdateDwmStyle(HWND hwnd) {
 
 struct UpdateDialogResult {
     bool install = false;
+    bool upToDate = false;
+    std::wstring foundVersion;
     std::wstring file;
     std::wstring dir;
 };
@@ -585,7 +672,8 @@ public:
         }
     }
 
-    bool Run(HWND owner, std::vector<std::wstring> manifestUrls, std::wstring page, UpdateDialogResult& result) {
+    bool Run(HWND owner, std::vector<std::wstring> manifestUrls, std::wstring page, UpdateDialogResult& result,
+             const Manifest* preloaded = nullptr) {
         owner_ = owner;
         manifestUrls_ = std::move(manifestUrls);
         page_ = std::move(page);
@@ -664,7 +752,12 @@ public:
         SetFocus(hwnd_);
         SetTimer(hwnd_, kUpdateTimerId, 16, nullptr);
 
-        if (canCheck_) {
+        if (preloaded && preloaded->valid) {
+            pendingManifest_ = *preloaded;
+            pendingPage_ = preloaded->page.empty() ? page_ : preloaded->page;
+            const bool newer = CompareVer(preloaded->version, kAppVersion) > 0;
+            PostMessageW(hwnd_, kMsgUpdateCheck, newer ? CheckNewer : CheckLatest, 0);
+        } else if (canCheck_) {
             StartCheck();
         } else {
             phase_ = UpdatePhase::Error;
@@ -833,28 +926,15 @@ private:
 
     void DoCheck() {
         Manifest found;
-        bool fetched = false;
-        for (size_t i = 0; i < manifestUrls_.size(); ++i) {
-            if (cancel_.load()) return;
+        const bool fetched = FetchLatestFromUrls(manifestUrls_, &cancel_, [&](size_t i, size_t total) {
             if (i == 0) {
                 SetStatus(L"正在连接更新服务…");
             } else {
-                SetStatus(L"线路 " + std::to_wstring(i + 1) + L"/" + std::to_wstring(manifestUrls_.size()) +
+                SetStatus(L"线路 " + std::to_wstring(i + 1) + L"/" + std::to_wstring(total) +
                           L" 未响应，正在尝试备用线路…");
             }
             PostMessageW(hwnd_, kMsgUpdateProgress, 0, 0);
-            std::string body;
-            Manifest candidate;
-            if (HttpGet(manifestUrls_[i], &body, L"", 6000, &cancel_) && ParseManifest(body, candidate)) {
-                if (!fetched || CompareVer(candidate.version, found.version) > 0) {
-                    found = candidate;
-                    fetched = true;
-                }
-                // A strictly newer version is all the dialog needs; otherwise keep checking the
-                // remaining sources in case an earlier mirror served a stale cached manifest.
-                if (CompareVer(candidate.version, kAppVersion) > 0) break;
-            }
-        }
+        }, found);
         if (cancel_.load()) return;
         if (!fetched) {
             SetStatus(L"无法连接更新服务，请检查网络连接后重试。");
@@ -1242,11 +1322,13 @@ private:
                     page_ = pendingPage_;
                     PreparePaths(manifest_);
                     phase_ = UpdatePhase::Found;
+                    localResult_.foundVersion = manifest_.version;
                     notesScroll_ = 0;
                     foundNote_.clear();
                     SetStatus(L"");
                 } else if (wp == CheckLatest) {
                     phase_ = UpdatePhase::UpToDate;
+                    localResult_.upToDate = true;
                 } else {
                     phase_ = UpdatePhase::Error;
                     errorStep_ = 0;
@@ -1733,44 +1815,102 @@ bool HasUpdateSource() {
     return !repo.empty() && repo != L"OWNER/CursorMotion";
 }
 
-void CheckAndPrompt(HWND owner) {
-    const std::wstring cfgUrl = GetCfgStr(L"Url");
-    std::wstring repo = GetCfgStr(L"Repo");
-    if (repo.empty()) {
-        std::string r = CM_UPDATE_REPO;
-        repo = Utf8ToWide(r);
+std::vector<std::wstring> BuildManifestUrls() {
+    return BuildManifestUrlsFor(GetCfgStr(L"Url"), CompiledMirror(), ResolveUpdateRepo());
+}
+
+bool FetchLatestManifest(Manifest& out, const std::atomic<bool>* cancel) {
+    const std::vector<std::wstring> urls = BuildManifestUrls();
+    if (urls.empty()) return false;
+    return FetchLatestFromUrls(urls, cancel, {}, out);
+}
+
+bool SelfTestManifestContract() {
+    const std::wstring repo = L"YanceyW/CursorMotion";
+    const std::vector<std::wstring> base = BuildManifestUrlsFor(L"", L"", repo);
+    auto has = [&](const std::vector<std::wstring>& urls, const std::wstring& needle) {
+        return std::find(urls.begin(), urls.end(), needle) != urls.end();
+    };
+    const std::wstring gh = L"https://github.com/" + repo;
+    // v1.0.3 baseline candidates must never disappear or be renamed.
+    const std::vector<std::wstring> required = {
+        L"https://gh-proxy.com/" + gh + L"/releases/latest/download/update.json",
+        L"https://ghproxy.net/" + gh + L"/releases/latest/download/update.json",
+        L"https://fastly.jsdelivr.net/gh/" + repo + L"@mirror/update.json",
+        L"https://gcore.jsdelivr.net/gh/" + repo + L"@mirror/update.json",
+        gh + L"/releases/latest/download/update.json",
+        L"https://cdn.jsdelivr.net/gh/" + repo + L"@mirror/update.json",
+        L"https://raw.githubusercontent.com/" + repo + L"/main/update.json",
+        // Legacy @main fallbacks resolved from the main root update.json.
+        L"https://fastly.jsdelivr.net/gh/" + repo + L"@main/update.json",
+        L"https://gcore.jsdelivr.net/gh/" + repo + L"@main/update.json",
+        L"https://cdn.jsdelivr.net/gh/" + repo + L"@main/update.json",
+    };
+    for (const auto& url : required) {
+        if (!has(base, url) || !IsHttpsUrl(url)) return false;
     }
+    // Custom config URL and build-time mirror remain first-class entries.
+    const std::wstring custom = L"https://example.com/update.json";
+    const std::wstring mirror = L"https://mirror.example.com/update.json";
+    const std::vector<std::wstring> prefixed = BuildManifestUrlsFor(custom, mirror, repo);
+    if (prefixed.size() < base.size() + 2 || prefixed[0] != custom || prefixed[1] != mirror) return false;
+    return true;
+}
+
+std::wstring GetNotifiedUpdateVersion() {
+    return ReadNotifiedVersionAt(UpdateStatePath());
+}
+
+bool SetNotifiedUpdateVersion(const std::wstring& version) {
+    EnsureDir(GetAppDataDir());
+    return WriteNotifiedVersionAt(UpdateStatePath(), version);
+}
+
+void PruneNotifiedUpdateVersion() {
+    const std::wstring notified = GetNotifiedUpdateVersion();
+    if (!notified.empty() && CompareVer(notified, kAppVersion) <= 0) SetNotifiedUpdateVersion(L"");
+}
+
+bool ShouldNotifyForVersion(const std::wstring& foundVersion, const std::wstring& notifiedVersion) {
+    if (!IsValidManifestVersion(foundVersion)) return false;
+    if (CompareVer(foundVersion, kAppVersion) <= 0) return false;
+    if (notifiedVersion.empty()) return true;
+    return CompareVer(foundVersion, notifiedVersion) != 0;
+}
+
+bool SelfTestAutoUpdateState() {
+    if (!ShouldNotifyForVersion(L"99.0.0", L"")) return false;
+    if (ShouldNotifyForVersion(L"99.0.0", L"99.0.0")) return false;
+    if (!ShouldNotifyForVersion(L"99.0.0", L"1.0.0")) return false;
+    if (ShouldNotifyForVersion(kAppVersion, L"")) return false;
+    const std::wstring path =
+        TempDir() + L"CursorMotion_update_state_selftest_" + std::to_wstring(GetCurrentProcessId()) + L".ini";
+    DeleteFileW(path.c_str());
+    if (!WriteNotifiedVersionAt(path, L"99.0.0") || ReadNotifiedVersionAt(path) != L"99.0.0") return false;
+    if (!WriteNotifiedVersionAt(path, L"100.0.0") || ReadNotifiedVersionAt(path) != L"100.0.0") return false;
+    if (!WriteNotifiedVersionAt(path, L"") || !ReadNotifiedVersionAt(path).empty()) return false;
+    DeleteFileW(path.c_str());
+    return true;
+}
+
+void CheckAndPrompt(HWND owner, const Manifest* preloaded) {
+    const std::wstring repo = ResolveUpdateRepo();
     std::wstring page = GetCfgStr(L"Page");
     if (page.empty() && !repo.empty() && repo != L"OWNER/CursorMotion") page = L"https://github.com/" + repo + L"/releases";
-
-    std::vector<std::wstring> manifestUrls;
-    if (!cfgUrl.empty()) manifestUrls.push_back(cfgUrl);
-    {
-        std::string mir = CM_UPDATE_MIRROR;
-        if (!mir.empty()) manifestUrls.push_back(Utf8ToWide(mir));
-    }
-    if (!repo.empty() && repo != L"OWNER/CursorMotion") {
-        // Live GitHub Release manifest via public accelerators first: these read the authoritative
-        // release immediately, so a stale jsDelivr branch cache cannot hide a new version.
-        manifestUrls.push_back(L"https://gh-proxy.com/https://github.com/" + repo +
-                               L"/releases/latest/download/update.json");
-        manifestUrls.push_back(L"https://ghproxy.net/https://github.com/" + repo +
-                               L"/releases/latest/download/update.json");
-        // jsDelivr @mirror branch has several edge domains; cdn.jsdelivr.net is unreliable on some
-        // mainland networks while fastly/gcore usually remain reachable.
-        manifestUrls.push_back(L"https://fastly.jsdelivr.net/gh/" + repo + L"@mirror/update.json");
-        manifestUrls.push_back(L"https://gcore.jsdelivr.net/gh/" + repo + L"@mirror/update.json");
-        manifestUrls.push_back(L"https://github.com/" + repo + L"/releases/latest/download/update.json");
-        manifestUrls.push_back(L"https://cdn.jsdelivr.net/gh/" + repo + L"@mirror/update.json");
-        manifestUrls.push_back(L"https://raw.githubusercontent.com/" + repo + L"/main/update.json");
-    }
+    const std::vector<std::wstring> manifestUrls = BuildManifestUrls();
     UpdateDialogResult res;
     {
         UpdateDialog dlg;
-        if (!dlg.Run(owner, manifestUrls, page, res)) {
+        if (!dlg.Run(owner, manifestUrls, page, res, preloaded)) {
             MessageBoxW(owner, L"暂时无法打开更新窗口，请稍后再试。", L"CursorMotion 更新", MB_OK | MB_ICONINFORMATION);
             return;
         }
+    }
+    // A manual check counts as the user seeing this version: clear or advance the auto-notify state.
+    if (res.upToDate) {
+        SetNotifiedUpdateVersion(L"");
+    } else if (!res.foundVersion.empty()) {
+        SetNotifiedUpdateVersion(res.foundVersion);
     }
     if (!res.install || res.file.empty()) return;
     HINSTANCE h = ShellExecuteW(owner, L"open", res.file.c_str(), L"--update", res.dir.c_str(), SW_SHOWNORMAL);
