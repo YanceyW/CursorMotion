@@ -29,35 +29,46 @@ PFN_GetWindowBand GetWindowBandProc() {
     return fn;
 }
 
-// Start, Search, Task View, Alt+Tab, notification center, the emoji panel and full-screen UWP
-// CoreWindows live in higher window bands that normal topmost windows can never cover (and a
-// normal process cannot create/join those bands). Detect them via the window under the pointer:
-// when one is present the overlay temporarily hands the pointer back to the native cursor.
-bool HigherBandSurfaceAt(POINT pt, HWND overlay) {
+// Start, Search, Task View, Alt+Tab, taskbar thumbnails (XamlExplorerHostIslandWindow), the
+// notification center and DWM thumbnail helpers live in higher window bands that normal topmost
+// windows cannot cover. Query the band of the root window under the pointer; 0 means the band
+// could not be queried (callers then use the class-name fallback).
+DWORD SurfaceBandAt(POINT pt, HWND overlay, bool* highClass) {
+    if (highClass) *highClass = false;
     HWND under = WindowFromPoint(pt);
-    if (!under) return false;
+    if (!under) return 0;
     HWND root = GetAncestor(under, GA_ROOT);
-    if (!root || root == overlay) return false;
+    if (!root || root == overlay) return 0;
     RECT rc{};
-    if (!GetWindowRect(root, &rc)) return false;
-    if (rc.right - rc.left <= 4 || rc.bottom - rc.top <= 4) return false;  // 1x1 DWM helper windows
+    if (!GetWindowRect(root, &rc)) return 0;
+    if (rc.right - rc.left <= 4 || rc.bottom - rc.top <= 4) return 0;  // 1x1 DWM helper windows
     if (PFN_GetWindowBand fn = GetWindowBandProc()) {
         DWORD band = 0;
-        if (fn(root, &band)) return band > 1;
+        if (fn(root, &band) && band != 0) return band;
     }
     wchar_t cls[64] = {};
-    if (GetClassNameW(root, cls, 64)) {
-        return wcscmp(cls, L"Windows.UI.Core.CoreWindow") == 0 ||
-               wcscmp(cls, L"XamlExplorerHostIslandWindow") == 0 ||
-               wcscmp(cls, L"Shell_LightDismissOverlay") == 0 || wcscmp(cls, L"MultitaskingViewFrame") == 0;
+    if (GetClassNameW(root, cls, 64) && OverlayIsHighBandShellClass(cls)) {
+        if (highClass) *highClass = true;
     }
-    return false;
+    return 0;
 }
 
 // Registers only to get our message queue woken on foreground changes (Start/Search via keyboard).
 void CALLBACK ForegroundEventProc(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {}
 
 }  // namespace
+
+bool OverlayNeedsNativeFallback(unsigned overlayBand, unsigned targetBand) {
+    return targetBand > overlayBand;
+}
+
+bool OverlayIsHighBandShellClass(const wchar_t* cls) {
+    if (!cls) return false;
+    return wcscmp(cls, L"Windows.UI.Core.CoreWindow") == 0 ||
+           wcscmp(cls, L"XamlExplorerHostIslandWindow") == 0 || wcscmp(cls, L"TaskListThumbnailWnd") == 0 ||
+           wcscmp(cls, L"ThumbnailDeviceHelperWnd") == 0 || wcscmp(cls, L"Shell_LightDismissOverlay") == 0 ||
+           wcscmp(cls, L"MultitaskingViewFrame") == 0;
+}
 
 bool Overlay::Start(HINSTANCE hInst, MouseHook* hook, bool forceWarp) {
     hInst_ = hInst;
@@ -254,6 +265,12 @@ void Overlay::Run() {
     GetCursorPos(&ptCur);
     engine.Reset((float)ptCur.x, (float)ptCur.y);
     const bool uiAccessMode = uiaccess::IsCurrentProcessUIAccess();
+    DWORD overlayBand = 0;
+    if (PFN_GetWindowBand bandFn = GetWindowBandProc()) bandFn(hwnd_, &overlayBand);
+    if (overlayBand == 0) overlayBand = uiAccessMode ? 2 : 1;
+    HCURSOR themedArrow = nullptr;
+    int themedArrowTheme = -1;
+    float themedArrowScale = 0.0f;
     int64_t lastBandLiftUs = 0;
     CursorKind prevKindDetected = CursorKind::None;
     bool havePrevKind = false;
@@ -457,38 +474,42 @@ void Overlay::Run() {
         const MonitorCtx& mc = lastMc;
         const float scale = mc.scale;
 
-        // Higher-band shell surfaces (Start/Search/Task View/Alt+Tab/...) sit above every normal
-        // topmost window: temporarily restore the native cursor there so the pointer stays visible.
-        const bool highBand = HigherBandSurfaceAt(pt, hwnd_);
-        if (uiAccessMode) {
-            // A signed UIAccess overlay may sit above the higher-band shell surfaces; keep the
-            // custom pointer active and periodically re-assert topmost while over them.
+        // Higher-band shell surfaces (Start/Search/Alt+Tab/taskbar thumbnails/DWM previews...) sit
+        // above normal topmost windows. If their band is above the overlay's own band the overlay
+        // can never cover them: use a runtime-rasterized themed system arrow for the pointer there.
+        bool highClass = false;
+        const DWORD rawBand = SurfaceBandAt(pt, hwnd_, &highClass);
+        const DWORD targetBand = rawBand != 0 ? rawBand : (highClass ? 0xFFFFFFFFu : 1u);
+        const bool targetAboveOverlay = OverlayNeedsNativeFallback(overlayBand, targetBand);
+        const bool highBand = targetBand > 1;
+        if (targetAboveOverlay) {
+            bool apply = !nativeCursor_.load();
+            nativeCursor_.store(true);
+            if (themedArrowTheme != cfg.theme || fabsf(themedArrowScale - scale) > 0.001f) {
+                if (themedArrow) DestroyCursor(themedArrow);
+                themedArrow = nullptr;
+                int sizePx = (int)lroundf(32.0f * scale);
+                if (sizePx < 20) sizePx = 20;
+                themedArrow = renderer_.CreateThemedArrowCursor(cfg.theme, sizePx, scale);
+                themedArrowTheme = cfg.theme;
+                themedArrowScale = scale;
+                apply = true;
+            }
+            if (apply || cursor::Epoch() != nativeEpoch) {
+                cursor::ShowThemedArrowCursor(themedArrow);
+                nativeEpoch = cursor::Epoch();
+            }
+        } else {
             if (nativeCursor_.load()) {
                 nativeCursor_.store(false);
                 cursor::HideSystemCursors();
+                if (!themedArrow) themedArrowTheme = -1;  // retry rasterizing on the next high-band surface
             }
-            if (highBand && nowUs - lastBandLiftUs > 60000) {
+            if (uiAccessMode && highBand && nowUs - lastBandLiftUs > 60000) {
                 lastBandLiftUs = nowUs;
                 if (hwnd_)
                     SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
                                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING);
-            }
-        } else {
-            const bool nativeNow = nativeCursor_.load();
-            if (highBand) {
-                if (!nativeNow) {
-                    nativeCursor_.store(true);
-                    cursor::RestoreSystemCursors(false);
-                    nativeEpoch = cursor::Epoch();
-                } else if (cursor::Epoch() != nativeEpoch) {
-                    // Something else touched the cursor scheme while we are in native fallback
-                    // (e.g. a racing re-assert): restore the native cursors again.
-                    cursor::RestoreSystemCursors(false);
-                    nativeEpoch = cursor::Epoch();
-                }
-            } else if (nativeNow) {
-                nativeCursor_.store(false);
-                cursor::HideSystemCursors();
             }
         }
 
@@ -719,6 +740,10 @@ void Overlay::Run() {
     if (fgHook) UnhookWinEvent(fgHook);
     if (timer) CloseHandle(timer);
     if (!useTimer) timeEndPeriod(1);
+    if (themedArrow) {
+        DestroyCursor(themedArrow);
+        themedArrow = nullptr;
+    }
     ShutdownGfx();
     if (hwnd_) {
         DestroyWindow(hwnd_);

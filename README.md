@@ -1,6 +1,6 @@
 # CursorMotion 灵动鼠标
 
-Windows 系统级「灵动鼠标指针」托盘应用：全套 **16 种纯平 2D 圆润光标**（SVG 单一矢量源，白轮廓 + 主题色内芯），叠加零延迟指针、指针摆头、微弧拖尾、45 款可选特效（移动拖尾 / 光晕呼吸 / 点击 / 晃动聚光 / 拖拽 / 滚轮提示）；全新四页自绘设置界面与实时预览。C++20 原生实现（Direct2D + DirectWrite + DirectComposition），单文件零运行时依赖，安装即开机自启；可选 **UIAccess 增强显示**让开始菜单/搜索/Alt+Tab 也显示主题指针；内置**检查更新**（GitHub Releases + jsDelivr 国内镜像 + SHA-256 校验）。
+Windows 系统级「灵动鼠标指针」托盘应用：全套 **16 种纯平 2D 圆润光标**（SVG 单一矢量源，白轮廓 + 主题色内芯），叠加零延迟指针、指针摆头、微弧拖尾、45 款可选特效（移动拖尾 / 光晕呼吸 / 点击 / 晃动聚光 / 拖拽 / 滚轮提示）；全新四页自绘设置界面与实时预览。C++20 原生实现（Direct2D + DirectWrite + DirectComposition），单文件零运行时依赖，安装即开机自启；可选 **UIAccess 增强显示**将覆盖层提升到 band 2；无法覆盖的更高 band 界面（如开始菜单、Windows 搜索、任务栏应用缩略图）自动切换运行时生成的主题系统箭头兜底；内置**检查更新**（GitHub Releases + jsDelivr 国内镜像 + SHA-256 校验）。
 
 ![主题预览](docs/images/preview.png)
 
@@ -17,7 +17,7 @@ Windows 系统级「灵动鼠标指针」托盘应用：全套 **16 种纯平 2D
 - **自绘四页设置 + 实时预览**：特效/配色/外观/系统四页，6 类样式卡片、指针摆头与微弧拖尾开关、取色器与 `#RRGGBB` 输入；右侧实时预览支持「全部」与 6 类单独循环演示，左浅右深背景同时检查可读性，效果关闭时也能单独预览（「全部」包含指针摆头，单类预览保持隔离）。设置窗口全局唯一，重复打开只会激活已有面板；「保存」仅保存并保持面板打开，由右上角关闭按钮关闭。
 - **发布与签名**：暂不接入 SignPath，继续沿用此前的发布方式——GitHub Release 主程序与安装器不做 Authenticode 签名；安装时按需生成的 UIAccess「增强显示」副本仍使用仅本机信任的自签证书签名。安装包哈希发布在 `SHA256SUMS.txt` 与 `update.json`。
 - **应用自绘光标自动让位**：浏览器中键自动滚动、画笔等应用直接绘制、不在 16 个系统槽位内的光标保持原生显示；覆盖层立即停止发射并清除全部拖尾/粒子/聚光等附加特效，避免叠在无法替换的图标上。
-- **UIAccess 增强显示（可选）**：将本机自签名的 `uiAccess="true"` 副本安装到 `C:\Program Files\CursorMotion`，实测覆盖开始菜单 / Windows 搜索 / 任务视图 / Alt+Tab 等系统界面（个别界面若仍被系统遮挡则保留原生兜底）；未启用时自动退回 Windows 原生指针兜底。界面中统一称为「增强显示」，不展示安装细节与技术术语。
+- **UIAccess 增强显示（可选）**：将本机自签名的 `uiAccess="true"` 副本安装到 `C:\Program Files\CursorMotion`，覆盖层获得 band 2，可绘制在 band ≤2 的系统界面之上；开始菜单（band 6）、Windows 搜索（band 13）、任务栏应用缩略图（band 7）等更高 band 界面无法被任何普通覆盖层越过，自动切换为按当前主题与 DPI 运行时生成的系统箭头兜底（其它光标槽位恢复原版系统光标，不叠加附加特效），离开后恢复覆盖层自绘并重新隐藏系统光标。界面中统一称为「增强显示」，不展示安装细节与技术术语。
 - **内置更新器（国内可用）**：设置「系统」页与托盘菜单均可点「检查更新」，在图形化更新窗口中依次查看检查更新 → 下载安装包 → 校验文件 → 开始安装四个阶段：支持可滚动更新说明、下载进度/已下载大小/总量/实时网速/预计剩余时间与取消下载；校验通过后可点「开始安装」，安装器显示安装进度与完成提示并自动重启，启动后托盘气泡确认更新完成。更新清单依次尝试自定义地址、内置镜像、gh-proxy.com / ghproxy.net 实时加速的 GitHub Release 清单、fastly / gcore jsDelivr `@mirror` 镜像、GitHub 官方与 raw 兜底；下载优先使用清单 `mirrors`（gh-proxy.com / ghproxy.net），逐个校验大小与 SHA-256，保留原设置。发布时 CI 自动维护孤儿 `mirror` 分支（`update.json` 供 jsDelivr 分发），见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
 - **无键盘热键**：所有开关都在设置窗口与托盘右键菜单完成，不占用/不冲突任何快捷键。
 
@@ -66,9 +66,9 @@ Windows 系统级「灵动鼠标指针」托盘应用：全套 **16 种纯平 2D
 
 ## 指针可见性覆盖
 
-- **普通模式（免管理员）**：桌面、普通窗口、任务栏、托盘溢出面板、托盘/右键/Win+X 菜单、置顶窗口上方：覆盖层自动重新置顶，始终显示主题指针；覆盖层完全鼠标穿透。
-- **高阶层级系统界面**（开始菜单、搜索、任务视图、Alt+Tab、通知中心、表情面板、全屏 UWP CoreWindow）：普通进程无法把窗口画到它们之上，此时自动临时恢复 Windows 原生指针（保证可见、可点击），界面关闭后立即重新接管并切回主题指针。
-- **UIAccess 增强覆盖（可选，安装器默认勾选）**：使用 Windows 官方机制把一个 `uiAccess="true"` 且经本机自签证书签名的副本安装到 `C:\Program Files\CursorMotion`；运行后上述高阶层级界面也绘制主题指针（若个别界面仍被系统遮挡则自动保留原生兜底）。需一次 UAC 授权；自签证书（`CN=CursorMotion Local UIAccess`）仅添加到本机 `LocalMachine\My / Root / TrustedPublisher`，关闭增强覆盖或卸载时自动移除。
+- **普通模式（免管理员）**：桌面、普通窗口、任务栏、托盘溢出面板、托盘/右键/Win+X 菜单、置顶窗口上方：覆盖层自动重新置顶，始终显示主题指针与全部特效；覆盖层完全鼠标穿透。
+- **高阶层级系统界面**（开始菜单、搜索、任务视图、Alt+Tab、通知中心、表情面板、全屏 UWP CoreWindow、任务栏应用缩略图、DWM 预览等）：当目标窗口 band 高于覆盖层（普通模式 band>1；UIAccess 模式 band>2）时，临时把系统光标切换为按当前主题与 DPI 运行时栅格化的主题箭头（只替换箭头槽位，其它 15 槽位恢复原版系统光标），保证指针可见可点击；这些界面不叠加摆头/拖尾/粒子等附加特效，离开后立即恢复覆盖层自绘与全部特效。栅格化失败时自动退回原版系统箭头。
+- **UIAccess 增强覆盖（可选，安装器默认勾选）**：使用 Windows 官方机制把一个 `uiAccess="true"` 且经本机自签证书签名的副本安装到 `C:\Program Files\CursorMotion`；覆盖层获得 band 2，可绘制在 band ≤2 的系统界面之上（完整主题指针与特效），更高 band 的界面（如开始菜单、Windows 搜索、任务栏应用缩略图）使用上述主题系统箭头兜底。需一次 UAC 授权；自签证书（`CN=CursorMotion Local UIAccess`）仅添加到本机 `LocalMachine\My / Root / TrustedPublisher`，关闭增强覆盖或卸载时自动移除。
 
 ## 安装（傻瓜式）
 
@@ -186,7 +186,7 @@ CI（`.github/workflows/release.yml`）会自动校验 tag 与 `kAppVersion` 一
 | 显示刷新率检测 | 本机 `EnumDisplaySettings` 返回 240Hz；默认跟随 |
 | 崩溃安全 | 强制杀进程后系统箭头残留透明 → 再次启动自动 `SPI_SETCURSORS` 自愈并重接管；正常退出必恢复 |
 
-> 注：完整 16 槽位恢复（含 IBeam/Pin/Person）、托盘溢出面板/菜单/Win+X 原生指针或主题指针、高层界面原生兜底、UIAccess 增强覆盖的实测记录见 `build\validation*\`（不随源码分发）。
+> 注：完整 16 槽位恢复（含 IBeam/Pin/Person）、托盘溢出面板/菜单/Win+X 主题指针、高层界面主题箭头兜底、UIAccess 增强覆盖的实测记录见 `build\validation*\`（不随源码分发）。
 
 ## 技术架构
 
@@ -207,7 +207,7 @@ src/
 ├─ overlay.h/.cpp  D3D11(HARDWARE→WARP 回退) + D2D1 + DComp 单个 IDCompositionSurface/visual 透明覆盖层；
 │                  每帧绘制后以一次 Commit 原子提交内容与重定位偏移，避免旧帧闪现；
 │                  每帧 GetCursorInfo + 位图标记识别 16 种光标；应用自绘光标让位（暂停附加特效）；
-│                  置顶窗重新置顶；高阶层级检测 + 原生兜底（UIAccess 模式下跳过回退）；跟随刷新率
+│                  置顶窗重新置顶；窗口 band 比较 + 高层级主题系统箭头兜底；跟随刷新率
 ├─ cursor.h/.cpp   16 个系统光标槽位透明化 + 不可见位图标记；保存原始副本并完整恢复
 ├─ uiaccess.h/.cpp UIAccess 增强覆盖：Program Files 副本、资源清单嵌入（uiAccess="true"）、
 │                  本机自签证书（PowerShell PKI）与 Authenticode 签名、自启/快捷方式、提权安装/卸载清理
@@ -239,7 +239,7 @@ build.ps1          构建脚本（生成 cursor_svg_data.inc + MinGW-w64 GCC 静
 - **晃动聚光（防误触）**：0.9s 窗口、0.25s 静止重置；方向变化 >120° 且距上次折返累计位移 ≥ `max(56 DIP, 0.03×屏对角线)` 才记有效反转；总路程 ≥ `max(480 DIP, 0.24×对角线)`、净位移 ≤路程 35%、最大偏移 ≤对角线 22%；有效反转 ≥3/4 次（低/标准/高）或同向累计转角 ≥360° 触发。任意按键按住、释放/滚轮后 0.25s 内不统计；点击取消并冷却 0.6s。`FocusOpen` 0.24s 线性 0→1（几何 6→28 DIP），`FocusOpacity` 0.10s 线性淡入；取消/关闭时冻结 `FocusOpen` 并用 0.16s 线性淡出，不再用退出归零的 age 重置半径。
 - **特效样式**：`effects.h/.cpp` 统一枚举与文案；引擎按**移动距离**而不是帧数发射粒子（星屑/火花/气泡/残影等），`CursorEngine` 对所有粒子执行 `exp(-drag·dt)` 阻尼与重力并强制 256 上限；拖尾/弧线/点击/拖拽在关闭后只停止发射并自然排空。`Renderer::ApplyEffectPalette` 只在效果主色/点缀色变化时重建渐变笔刷；光标 `ptrOuter/ptrInner` 始终取所选主题，不受特效配色影响。设置预览使用 `ID2D1DCRenderTarget` + 独立 `Renderer/CursorEngine`，60fps 计时器仅在窗口可见且父窗口未最小化时运行。
 - **UIAccess**：签名的 Program Files 副本才被系统授予 UIAccess 令牌；`BeginUpdateResourceW` 替换 `RT_MANIFEST`（`uiAccess="true"`）→ PowerShell `New-SelfSignedCertificate` + 导入 Root/TrustedPublisher + `Set-AuthenticodeSignature`（校验 Valid）→ 原子替换；以 `explorer.exe` 启动以普通令牌获得 UIAccess；失败回滚不留下未签名 uiAccess 文件；卸载/关闭时删除副本并从三处证书存储移除证书。
-- **高阶层级系统界面的原生指针兜底**：普通模式用 `WindowFromPoint` + 动态 `GetWindowBand`（回退类名列表）判断 band>1 的大窗口，发现时临时恢复系统光标并暂停自绘（`DrawCtx.nativeMode`），界面关闭后立即重新接管；主线程周期重申会避让（`Overlay::NativeCursorMode()`）。
+- **高阶层级系统的主题箭头兜底**：用 `WindowFromPoint` + 动态 `GetWindowBand`（回退类名列表）比较目标 band 与覆盖层 band（普通模式 1 / UIAccess 模式 2）；目标更高时暂停自绘并临时恢复系统光标、替换 `OCR_NORMAL` 为按当前主题/DPI 运行时栅格化的箭头（`Renderer::CreateThemedArrowCursor` + `cursor::ShowThemedArrowCursor`，失败退回原版系统箭头），离开后调用 `cursor::HideSystemCursors` 恢复覆盖层；主线程周期重申会避让（`Overlay::NativeCursorMode()`）。
 - **退出/恢复完整性**：首次接管前为 16 槽位保存 `CopyIcon` 原始副本；`RestoreSystemCursors` 在 `SPI_SETCURSORS` 后检查空白槽位并用副本或 `beam_r.cur` / `aero_*.cur` 补回，正常退出/`--restore` 后 `hidden=0/16`。
 - **置顶穿透**：`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE`，跨进程鼠标完全穿透；指针附近置顶窗（托盘面板/菜单/置顶应用）60ms 节流检测并重新置顶。
 - **更新器与镜像**：WinHTTP 自动代理 + 超时，下载支持进度回调与取消；手写扁平 JSON 解析（不引入第三方库）；CryptoAPI SHA-256；主程序自绘 D2D 更新窗口展示阶段/进度/速度/ETA 与更新说明，下载到 `%APPDATA%\CursorMotion\Update`，校验通过后以 `--update` 启动安装器；安装器更新模式显示安装进度/完成/重启提示，保留安装目录/自启/增强显示设置，原子替换主程序并自动重启，同时写入 `%APPDATA%\CursorMotion\update_complete.txt` 供新启动的主程序显示托盘气泡（兼容从 Update 目录自动进入更新模式的旧安装器）。`config.ini [Update]` 可覆盖 Repo/Url/Page；清单候选含 gh-proxy.com / ghproxy.net 加速的 GitHub Release 清单与 fastly / gcore jsDelivr `@mirror` 分支，采用版本号最高的清单；打包自动把 gh-proxy.com / ghproxy.net 安装包地址写入 `mirrors`，下载时优先使用镜像并逐个校验大小与 SHA-256。
@@ -247,7 +247,7 @@ build.ps1          构建脚本（生成 cursor_svg_data.inc + MinGW-w64 GCC 静
 ## 已知边界
 
 - **UAC 弹窗 / 锁屏 / Ctrl+Alt+Del 安全桌面**：Windows 隔离，普通程序无法绘制或替换，那里显示系统默认指针；回到桌面自动恢复灵动指针。
-- **开始菜单 / 搜索 / 任务视图 / Alt+Tab / 通知中心 / 表情面板**：未启用 UIAccess 时自动使用系统原生指针（保证可见可点击）；启用增强覆盖后尝试绘制主题指针，若个别界面仍被系统遮挡则保持原生兜底。
+- **开始菜单 / 搜索 / 任务视图 / Alt+Tab / 通知中心 / 表情面板 / 任务栏缩略图**：高于覆盖层 band 的界面（普通模式 band>1，UIAccess 模式 band>2）使用运行时栅格化的主题系统箭头兜底，保证可见可点击，但不绘制摆头/拖尾/粒子等附加特效；离开这些界面后自动恢复覆盖层自绘与全部特效。Windows 11 实测开始菜单（band 6）、Windows 搜索（band 13）、任务栏缩略图宿主（`XamlExplorerHostIslandWindow`，band 7）与 DWM 缩略图辅助窗口（band 16）均高于 UIAccess 覆盖层 band 2，因此都走主题箭头兜底。
 - **应用自绘光标**：浏览器/图片查看器中键自动滚动（圆环+上下箭头）、放大镜、Photoshop 画笔、WinForms 私有手型等由应用自己创建并直接绘制的 HCURSOR，不在 16 个系统槽位内，系统级光标方案无法替换；这些光标保持原生显示，覆盖层调用 `ClearTransient(false)` 并跳过全部附加特效绘制，避免遗留涟漪/粒子叠在原生光标上。`SizeAll` 四向移动箭头已覆盖标准系统槽位（32646）的移动/拖动场景。
 - **独占全屏游戏**不显示覆盖层；无边框全屏正常（DWM 置顶）。
 - 强制结束进程后系统箭头会停留在透明状态，直到下次启动应用（自动自愈）或注销/运行 `--restore`；正常退出不会出现。

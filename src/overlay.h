@@ -11,6 +11,11 @@
 #include <atomic>
 #include <thread>
 
+// A shell surface whose window band is above the overlay's own band cannot be covered by the
+// overlay; callers fall back to the themed system cursor (band 2 cannot cover band 7/16).
+bool OverlayNeedsNativeFallback(unsigned overlayBand, unsigned targetBand);
+bool OverlayIsHighBandShellClass(const wchar_t* cls);
+
 class Overlay {
 public:
     bool Start(HINSTANCE hInst, MouseHook* hook, bool forceWarp);

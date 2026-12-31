@@ -38,6 +38,10 @@ public:
     // used by both the overlay and the preview sheets.
     void DrawGlyph(CursorKind kind, D2D1_POINT_2F p, float press, float timeSec, float alpha = 1.0f);
 
+    // Rasterizes the themed arrow into a cursor (hotspot at the arrow tip). Used when the pointer
+    // is over higher-band shell surfaces the overlay cannot cover. Returns nullptr on failure.
+    HCURSOR CreateThemedArrowCursor(int theme, int pixelSize, float scale);
+
 private:
     bool CreateGradientBrush();
     void ApplyEffectPalette(uint32_t primary, uint32_t secondary);

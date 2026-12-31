@@ -17,7 +17,7 @@ constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Ru
 constexpr wchar_t kRunValue[] = L"CursorMotion";
 constexpr wchar_t kUninstallKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\CursorMotion";
 constexpr wchar_t kTrayClass[] = L"CursorMotionTrayWnd";
-constexpr wchar_t kSetupVersion[] = L"1.0.3";
+constexpr wchar_t kSetupVersion[] = L"1.0.4";
 constexpr UINT kMsgExit = WM_APP + 3;
 constexpr UINT kMsgInstallDone = WM_APP + 51;
 

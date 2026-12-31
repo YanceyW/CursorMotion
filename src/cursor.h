@@ -13,6 +13,11 @@ bool HideSystemCursors();
 // broadcast = false skips the WM_SETTINGCHANGE broadcast (used for temporary fallbacks).
 void RestoreSystemCursors(bool broadcast = true);
 
+// Restores visible system cursors and replaces the arrow slot with a themed HCURSOR (other slots
+// stay native so they remain visible with correct semantics). Pass nullptr to just restore.
+// Used while the pointer is over higher-band shell surfaces the overlay cannot cover.
+bool ShowThemedArrowCursor(HCURSOR themedArrow);
+
 // Bumped whenever the system cursor handles are replaced/restored (invalidates handle caches).
 uint32_t Epoch();
 

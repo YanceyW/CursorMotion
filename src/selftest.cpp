@@ -4,6 +4,7 @@
 #include "settings_preview.h"
 #include "settings_ui.h"
 #include "update.h"
+#include "overlay.h"
 #include "util.h"
 #include <cmath>
 #include <cstdio>
@@ -1055,6 +1056,16 @@ int RunSelfTest(const std::wstring& outPath) {
         sw.Check(updater::SelfTestManifestValidation(), "update manifest validation rejects missing/bad metadata");
         sw.Check(updater::SelfTestManifestContract(), "update manifest URL contract preserves all legacy and mirror lines");
         sw.Check(updater::SelfTestAutoUpdateState(), "auto-update notify decision and state persistence");
+    }
+    {
+        const bool bands = OverlayNeedsNativeFallback(2, 7) && OverlayNeedsNativeFallback(2, 16) &&
+                           !OverlayNeedsNativeFallback(2, 2) && !OverlayNeedsNativeFallback(2, 1) &&
+                           OverlayNeedsNativeFallback(1, 7) && !OverlayNeedsNativeFallback(1, 1);
+        const bool classes = OverlayIsHighBandShellClass(L"XamlExplorerHostIslandWindow") &&
+                             OverlayIsHighBandShellClass(L"Windows.UI.Core.CoreWindow") &&
+                             !OverlayIsHighBandShellClass(L"Chrome_WidgetWin_1") &&
+                             !OverlayIsHighBandShellClass(nullptr);
+        sw.Check(bands && classes, "overlay band policy falls back above overlay band and expands shell class fallback");
     }
 
     {

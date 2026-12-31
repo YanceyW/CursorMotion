@@ -202,8 +202,7 @@ bool HideSystemCursors() {
     return ok > 0;
 }
 
-void RestoreSystemCursors(bool broadcast) {
-    std::lock_guard<std::mutex> lk(g_mutex);
+void RestoreLocked(bool broadcast) {
     SystemParametersInfoW(SPI_SETCURSORS, 0, nullptr, broadcast ? SPIF_SENDCHANGE : 0);
     wchar_t winDir[MAX_PATH] = {};
     UINT winLen = GetWindowsDirectoryW(winDir, MAX_PATH);
@@ -227,6 +226,33 @@ void RestoreSystemCursors(bool broadcast) {
         if (src && !SetSystemCursor(src, (DWORD)kCursorSlots[i].ocr)) DestroyCursor(src);
     }
     g_epoch.fetch_add(1);
+}
+
+void RestoreSystemCursors(bool broadcast) {
+    std::lock_guard<std::mutex> lk(g_mutex);
+    RestoreLocked(broadcast);
+}
+
+bool ShowThemedArrowCursor(HCURSOR themedArrow) {
+    std::lock_guard<std::mutex> lk(g_mutex);
+    RestoreLocked(false);
+    if (!themedArrow) return true;
+    for (int i = 0; i < kCursorSlotCount; ++i) {
+        if (kCursorSlots[i].kind != CursorKind::Arrow) continue;
+        if (!g_savedExtra[i]) {
+            HCURSOR cur = LoadCursorW(nullptr, (LPCWSTR)(INT_PTR)kCursorSlots[i].idc);
+            if (cur) g_savedExtra[i] = CopyIcon(cur);
+        }
+        HCURSOR copy = CopyIcon(themedArrow);
+        if (!copy) return false;
+        if (!SetSystemCursor(copy, (DWORD)kCursorSlots[i].ocr)) {
+            DestroyCursor(copy);
+            return false;
+        }
+        g_epoch.fetch_add(1);
+        return true;
+    }
+    return false;
 }
 
 }  // namespace cursor

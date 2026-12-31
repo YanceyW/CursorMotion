@@ -1,6 +1,7 @@
 #include "render.h"
 #include "cursor_svg_data.inc"
 #include <cmath>
+#include <vector>
 
 namespace {
 
@@ -527,6 +528,91 @@ void Renderer::DrawArrowArt(D2D1_POINT_2F p, float press, float dragStretch, flo
     m_br->SetColor(Col(m_ptrInnerCol, alpha));
     m_rt->FillGeometry(g.inner.Get(), m_br.Get());
     m_rt->SetTransform(kIdentity);
+}
+
+HCURSOR Renderer::CreateThemedArrowCursor(int theme, int pixelSize, float scale) {
+    if (!m_factory || pixelSize < 8 || pixelSize > 256) return nullptr;
+    if (scale < 0.5f) scale = 0.5f;
+    const float padDip = 4.0f;
+    const float padPx = padDip * scale;
+    if (padPx + 22.0f * scale > (float)pixelSize) return nullptr;
+    SetTheme(theme);
+
+    BITMAPV5HEADER bi{};
+    bi.bV5Size = sizeof(BITMAPV5HEADER);
+    bi.bV5Width = pixelSize;
+    bi.bV5Height = -pixelSize;
+    bi.bV5Planes = 1;
+    bi.bV5BitCount = 32;
+    bi.bV5Compression = BI_BITFIELDS;
+    bi.bV5RedMask = 0x00FF0000;
+    bi.bV5GreenMask = 0x0000FF00;
+    bi.bV5BlueMask = 0x000000FF;
+    bi.bV5AlphaMask = 0xFF000000;
+    HDC screen = GetDC(nullptr);
+    void* bits = nullptr;
+    HBITMAP color = screen ? CreateDIBSection(screen, (BITMAPINFO*)&bi, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+    HDC mem = screen ? CreateCompatibleDC(screen) : nullptr;
+    if (screen) ReleaseDC(nullptr, screen);
+    if (!color || !bits || !mem) {
+        if (color) DeleteObject(color);
+        if (mem) DeleteDC(mem);
+        return nullptr;
+    }
+    HGDIOBJ oldBmp = SelectObject(mem, color);
+
+    D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+        D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0f * scale,
+        96.0f * scale);
+    ComPtr<ID2D1DCRenderTarget> rt;
+    HRESULT hr = m_factory->CreateDCRenderTarget(&props, rt.Put());
+    RECT rc{0, 0, pixelSize, pixelSize};
+    if (SUCCEEDED(hr)) hr = rt->BindDC(mem, &rc);
+    if (SUCCEEDED(hr) && AttachTarget(rt.Get())) {
+        rt->BeginDraw();
+        rt->SetTransform(kIdentity);
+        rt->Clear(D2D1_COLOR_F{0, 0, 0, 0});
+        DrawArrowArt(D2D1_POINT_2F{padDip, padDip}, 1.0f, 0.0f, 0.0f, 0.0f, true, 1.0f);
+        hr = rt->EndDraw();
+        AttachTarget(nullptr);
+    } else {
+        hr = E_FAIL;
+        AttachTarget(nullptr);
+    }
+    rt.Reset();
+    GdiFlush();
+    SelectObject(mem, oldBmp);
+    DeleteDC(mem);
+    if (FAILED(hr)) {
+        DeleteObject(color);
+        return nullptr;
+    }
+
+    const size_t maskStride = ((size_t)pixelSize + 15) / 16 * 2;
+    std::vector<uint8_t> mask(maskStride * (size_t)pixelSize, 0);
+    const uint8_t* px = (const uint8_t*)bits;
+    for (int y = 0; y < pixelSize; ++y) {
+        for (int x = 0; x < pixelSize; ++x) {
+            if (px[((size_t)y * pixelSize + x) * 4 + 3] == 0)
+                mask[(size_t)y * maskStride + x / 8] |= (uint8_t)(0x80u >> (x % 8));
+        }
+    }
+    HBITMAP hMask = CreateBitmap(pixelSize, pixelSize, 1, 1, mask.data());
+    if (!hMask) {
+        DeleteObject(color);
+        return nullptr;
+    }
+    ICONINFO ii{};
+    ii.fIcon = FALSE;
+    ii.xHotspot = (DWORD)lroundf(padPx);
+    ii.yHotspot = (DWORD)lroundf(padPx);
+    ii.hbmMask = hMask;
+    ii.hbmColor = color;
+    HCURSOR cur = (HCURSOR)CreateIconIndirect(&ii);
+    DeleteObject(hMask);
+    DeleteObject(color);
+    return cur;
 }
 
 void Renderer::DrawGlyph(CursorKind kind, D2D1_POINT_2F p, float press, float timeSec, float alpha) {
