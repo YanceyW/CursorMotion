@@ -1,0 +1,11 @@
+{
+  "schema": 2,
+  "version": "1.0.4",
+  "notes": "• 修复任务栏应用缩略图、Windows 开始菜单、Windows 搜索等高层级界面上鼠标指针消失的问题：当目标窗口 band 高于覆盖层时，自动切换为按当前主题与 DPI 运行时生成的主题系统箭头兜底（白轮廓 + 主题色内芯，热点对齐箭头尖端），离开后立即恢复覆盖层自绘与全部特效。\n• 高阶层级兜底只替换系统箭头槽位，其它 15 个系统光标槽位保持 Windows 原版可见与正确语义；普通桌面、窗口、任务栏、托盘菜单等仍使用覆盖层自绘主题指针和指针摆头、按压回弹、拖拽、拖尾、光晕、点击、滚轮提示等全部动态与附加特效。\n• UIAccess 增强显示继续将覆盖层提升到 band 2，并按目标窗口 band 自动选择覆盖层自绘或主题系统箭头兜底，无需常驻全局主题光标；退出、暂停与锁屏后仍完整恢复系统光标。\n• 包含 v1.0.3 的全部功能与更新协议兼容（内置更新源、多镜像下载与自动检查更新）；已安装旧版本的用户可直接在软件内检查更新升级。",
+  "setup": "CursorMotionSetup-v1.0.4.exe",
+  "sha256": "ded781891fc4c9f22ed839dec316c0a27717ee09ed4829b28ddc1735ede41f42",
+  "size": 1243136,
+  "url": "https://github.com/YanceyW/CursorMotion/releases/download/v1.0.4/CursorMotionSetup-v1.0.4.exe",
+  "mirrors": ["https://gh-proxy.com/https://github.com/YanceyW/CursorMotion/releases/download/v1.0.4/CursorMotionSetup-v1.0.4.exe", "https://ghproxy.net/https://github.com/YanceyW/CursorMotion/releases/download/v1.0.4/CursorMotionSetup-v1.0.4.exe"],
+  "page": "https://github.com/YanceyW/CursorMotion/releases/tag/v1.0.4"
+}
